@@ -24,6 +24,7 @@ Query Store and `sp_query_store_force_plan` do work on Standard. The missing par
 This post breaks a query on purpose on six servers, and shows what PlanSentry and the built-in feature each do about it.
 
 **In short:** on all six, PlanSentry found the regression, forced the better plan, and confirmed that CPU per run fell by 50 to 60%.
+When I tricked it into forcing a wrong plan, it noticed and undid that.
 The built-in feature was refused on every Standard server. On every Developer server it worked, and it was faster than PlanSentry.
 
 ## The setup
@@ -129,8 +130,8 @@ After 100 more runs on each server:
 | 2025 Standard | 389.8 ms | 195.7 ms | -50% | confirmed | 534 ms |
 | 2025 Developer | 493.4 ms | 196.0 ms | -60% | confirmed | 460 ms |
 
-The last column is PlanSentry's own cost: about as much CPU as one or two runs of the broken query. The test databases are tiny, though. A
-busy Query Store with thousands of queries will cost more, and `plansentry.run` records the figure for every check.
+The last column is PlanSentry's own cost: about as much CPU as one or two runs of the broken query. The test databases are tiny, though. The cost on
+a larger Query Store is measured below.
 
 ## Step 4: try to make it do something stupid
 
@@ -145,6 +146,77 @@ Finding an obvious regression is not hard. Leaving everything else alone matters
 - **It leaves cleanly.** Uninstalling removes the schema, the job and the forced plan.
 
 That is 22 checks per server, 132 in all, and all of them passed.
+
+## Step 5: make it force the wrong plan
+
+The biggest risk is not a missed regression but a wrong force. A plan can look cheap only because it ran with easy parameter values. So this
+test sets a trap, now with PlanSentry's default settings:
+
+1. The seek runs 100 times for `k = 2`, with 50 rows. It costs about 0.2 ms.
+2. The scan runs 150 times for `k = 1`, with 100,000 rows. It costs 100 to 140 ms, and is the right plan.
+
+To Query Store this looks like a regression by a factor of hundreds. PlanSentry falls for it, on every server, and forces the seek. For `k = 1`
+that is the worst plan there is:
+
+| Server | Good plan | Wrong plan looked like | Wrong plan really costs | Extra CPU until undone |
+|---|---|---|---|---|
+| 2019 Standard | 133.8 ms | 0.25 ms | 366.2 ms | 9.3 s |
+| 2019 Developer | 131.6 ms | 0.25 ms | 360.6 ms | 9.2 s |
+| 2022 Standard | 139.0 ms | 0.27 ms | 383.3 ms | 9.8 s |
+| 2022 Developer | 137.3 ms | 0.22 ms | 379.5 ms | 9.7 s |
+| 2025 Standard | 99.6 ms | 0.17 ms | 330.1 ms | 9.2 s |
+| 2025 Developer | 99.2 ms | 0.18 ms | 326.2 ms | 9.1 s |
+
+Then the verification does its work:
+
+- After 20 runs there is no verdict yet. After 40, the force is undone, and the next run is back on the good plan.
+- A second query runs only with `k = 2` after the force, so the force is rightly confirmed. When `k = 1` comes back, that force is undone too.
+- Neither is forced again. Even without the cooldown, Query Store now knows what the seek really costs.
+
+That is 10 checks per server, and all 60 passed.
+
+The last column is for 40 runs, because the test ran the check right after them. In real life the check waits for the job. At one run per second and a
+15-minute schedule, the same mistake could cost about 900 runs, or 3.5 minutes of CPU, before it is undone. With a 5-minute schedule, a
+third of that.
+
+## How often should the job run?
+
+This part uses the defaults for everything: PlanSentry's settings, a job every 15 minutes, and Query Store's 60-minute intervals. Four queries
+got a bad plan at the same moment on 2022 Standard, and kept running at different rates.
+
+| Query runs | Regressed | Good plan | Plan forced after | Force confirmed after | CPU per run then |
+|---|---|---|---|---|---|
+| 10 times per second | 18.4 ms | 7.4 ms | 13.8 min | 43.9 min | 6.2 ms |
+| Once per second | 380.9 ms | 149.4 ms | 13.8 min | 43.9 min | 121.8 ms |
+| Once per minute | 362.2 ms | 143.6 ms | 58.8 min | not measured | |
+| 10 times per hour | | | not in the 59 minutes of the test | | |
+
+- **The two busy queries** had enough evidence within minutes, and then waited for the job. The regression happened 14 minutes before the next run,
+  so this is close to the worst case. On average, that wait is about half the interval.
+- **The query that runs once per minute** waited for evidence, not for the job. By default, the better plan must have saved 10 seconds of CPU in the recent
+  window. After 44 runs that was just short, so the job forced the plan 15 minutes later.
+- **The rare query** will not be fixed with the default settings. Its saving in the recent window stays below 10 seconds of CPU, so PlanSentry considers it not worth a
+  forced plan. Lower `min_saving_ms` and `min_runs` if you disagree.
+- **Confirming took longer** because the good plan had already run in the same Query Store interval, before the force. Those runs can't be told apart from the new
+  ones, so PlanSentry waits for the next interval, here the next hour. The query is on the good plan the whole time. With 15-minute intervals, this wait is
+  shorter.
+
+**15 minutes suits most servers.** Use 5 minutes where a few minutes of a bad plan really hurt, and consider `max_new_forces = 1` there, so that less
+changes at once. Going lower gains little for most queries, because the evidence takes time too.
+
+### What a check costs
+
+To see the cost on a larger Query Store, I ran 10,000 different queries, each with two plans, on 2025 Standard in a separate container with 8 GB of memory:
+
+| Queries | Plans | Runtime rows | Query Store size | CPU of the first check | Repeated checks |
+|---|---|---|---|---|---|
+| 10,089 | 20,089 | 20,123 | 61 MB | 1.5 s | 0.6 s |
+| 10,091 | 20,093 | 49,348 | 92 MB | 1.3 s | 0.8 s |
+| 10,091 | 20,094 | 99,381 | 146 MB | 1.7 s | 1.0 s |
+| 10,091 | 20,096 | 199,446 | 253 MB | 1.9 s | 1.4 s |
+
+At 1.9 seconds per check, a 15-minute schedule uses about 3 minutes of CPU per day, or 0.2% of one core. A 5-minute schedule uses about 9 minutes, or
+0.6%. Ten times the history cost only about a third more.
 
 ## And the built-in feature?
 
@@ -191,8 +263,13 @@ shows is also in `plansentry.finding` and `plansentry.run`.
 ## What this test does not prove
 
 - One query with one clear regression is an easy case. Real workloads are noisier, which is why the first week should be in `observe`.
-- All of this ran in small containers for a few minutes. I have not measured the cost on a large, busy Query Store.
+- The cost was measured with up to 200,000 runtime rows, and with no regressions to handle. A very busy server can hold more. Look at `cpu_ms` in
+  `plansentry.run` during the first week.
+- PlanSentry can only go back to a plan that Query Store has seen: at least 30 good runs in the last three days.
 - A query that slows down gradually because its data grows is found late or not at all. That is on purpose: it is often not the plan's fault.
+- It is only as good as Query Store. When a server runs short of memory, Query Store can switch to `READ_ONLY` and miss runs. It happened to my small
+  containers while I was loading them hard. PlanSentry then skips its checks and logs `Query Store is READ_ONLY` in `plansentry.run`, but plans that
+  are already forced stay forced. Put an alert on that.
 
 ## Try it
 
@@ -201,7 +278,8 @@ Repeat the whole test. It needs Docker, PowerShell 7, dbatools and about 16 GB o
 ```powershell
 git clone https://github.com/MyKarpenko/plansentry.git
 cd plansentry
-./tests/Invoke-PlanSentryTests.ps1
+./tests/Invoke-PlanSentryTests.ps1 -KeepContainers    # steps 1 to 4
+./tests/Test-WrongForce.ps1                           # step 5
 ```
 
 Or install it on a server, recommendations only:

@@ -79,6 +79,17 @@ belongs to another job. A real PlanSentry installation in another tool database 
 
 It ends with `All checks passed.` and exit code 0, or a list of failures and exit code 1.
 
+## Three more tests
+
+They use default settings and databases of their own, which they **drop and recreate**. Start the containers first, or point them at test servers with
+`-SqlInstance`. `-SqlLogin` and `-SaPassword` work as above.
+
+| Script | What it does | Takes | Databases |
+|---|---|---|---|
+| `tests/Test-WrongForce.ps1` | Tricks PlanSentry into forcing the wrong plan, and checks that it undoes it. 10 checks per server | 3 minutes | `PlanSentryWrong`, `PlanSentryWrongTool` |
+| `tests/Measure-TimeToFix.ps1` | Measures how long regressions last with the real job and 60-minute intervals. One server | up to 80 minutes | `PlanSentryTiming`, `PlanSentryTimingTool`, and the job `PlanSentryTiming` |
+| `tests/Measure-CheckCost.ps1` | Measures the cost of a check with 10,000 queries in Query Store. One server, best with 6 GB of memory or more | about 45 minutes | `PlanSentryLarge`, `PlanSentryLargeTool` |
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -87,6 +98,7 @@ It ends with `All checks passed.` and exit code 0, or a list of failures and exi
 | One regression expected, none found | The `workloads x 100 runs in Ns` lines must stay well under 60 s. Test fewer servers at once |
 | `Automatic Tuning is available only in the Enterprise ...` | Expected on Standard edition |
 | `job succeeded ... (got Failed)` | Check that SQL Agent runs, then the job history |
+| `Query Store is READ_ONLY`, or not every run recorded | The server is short of memory. Test fewer servers at once, or restart the container |
 
 ## The SSMS window
 

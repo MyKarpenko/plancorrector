@@ -90,6 +90,14 @@ A finding's `status`:
 | `cooldown_hours` | 168 | A query is left alone this long after its force was undone |
 | `retention_days` | 60 | Age at which history is deleted |
 
+## How often to run it
+
+Every 15 minutes, the default, suits most servers. Use `-ScheduleMinutes 5` where a few minutes of a bad plan really hurt. A regression lasts until there is enough
+evidence, plus the wait for the next run. A check cost up to 1.9 seconds of CPU with 10,000 queries and 200,000 runtime rows in Query Store. The
+measurements are in [the article](docs/blog/automatic-plan-correction-for-standard-edition.md#how-often-should-the-job-run).
+
+Keep `recent_minutes` at or above both the job interval and the Query Store interval.
+
 ## SSMS 22 window
 
 `ssms/` is an extension for SQL Server Management Studio 22. It shows the forced plans with their CPU before and after,
