@@ -19,7 +19,7 @@ Automatic Tuning is available only in the Enterprise and Developer editions of S
 ```
 
 Query Store and `sp_query_store_force_plan` do work on Standard. The missing part is the decision: which plan, when, and did it help?
-**PlanSentry** is that part: a few stored procedures, one Agent job, and a window in SSMS 22.
+**PlanSentry** is that part: a few stored procedures, one Agent job, and a window in SSMS 22 (not published yet).
 
 This post breaks a query on purpose on six servers, and shows what PlanSentry and the built-in feature each do about it.
 
@@ -235,7 +235,7 @@ recommendations are lost at restart. On Standard there is no built-in option, an
 
 ## What it looks like in SSMS 22
 
-The extension adds **Tools > PlanSentry Forced Plans**. It reads the server selected in Object Explorer. These screenshots come from a separate
+The extension is not published yet, so this is a preview. It adds **Tools > PlanSentry Forced Plans**. It reads the server selected in Object Explorer. These screenshots come from a separate
 demo on the 2022 Standard container, with the same workload and 80 runs after the force, so its numbers differ slightly from the tables.
 
 ![Forced plans in SSMS 22, with the regressed plan's CPU shown on the chart](../images/ssms-window.jpg)
@@ -276,8 +276,8 @@ shows is also in `plansentry.finding` and `plansentry.run`.
 Repeat the whole test. It needs Docker, PowerShell 7, dbatools and about 16 GB of memory:
 
 ```powershell
-git clone https://github.com/MyKarpenko/plansentry.git
-cd plansentry
+git clone https://github.com/MyKarpenko/plansentry-demo.git
+cd plansentry-demo
 ./tests/Invoke-PlanSentryTests.ps1 -KeepContainers    # steps 1 to 4
 ./tests/Test-WrongForce.ps1                           # step 5
 ```
