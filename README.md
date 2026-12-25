@@ -125,6 +125,10 @@ Without `-UnforcePlans`, the plans it forced stay forced.
 `./tests/Invoke-PlanSentryTests.ps1` runs 22 checks on each of six Docker containers. See [docs/TESTING.md](docs/TESTING.md),
 also for running it on your own test servers. Background and results: [the article](docs/blog/automatic-plan-correction-for-standard-edition.md).
 
+## Support
+
+If PlanSentry saves you some CPU, you can [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
+
 ## License
 
 [MIT](LICENSE.txt)
