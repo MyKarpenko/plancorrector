@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Include href="KnownImageIds.vsct" />
+  <Commands package="guidPackage">
+    <Groups>
+      <Group guid="guidCommands" id="ToolsGroup" priority="0x0610"><Parent guid="guidSHLMainMenu" id="IDM_VS_MENU_TOOLS" /></Group>
+    </Groups>
+    <Buttons>
+      <Button guid="guidCommands" id="cmdShow" priority="0x0100" type="Button">
+        <Parent guid="guidCommands" id="ToolsGroup" />
+        <Icon guid="ImageCatalogGuid" id="Performance" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <Strings><ButtonText>PlanSentry Forced Plans</ButtonText></Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+  <CommandPlacements>
+    <CommandPlacement guid="guidCommands" id="cmdShow" priority="0x0110"><Parent guid="guidSHLMainMenu" id="IDG_VS_VIEW_DEV_WINDOWS" /></CommandPlacement>
+  </CommandPlacements>
+  <Symbols>
+    <GuidSymbol name="guidPackage" value="{c1f7a9e4-3d58-4b26-9e71-6a0d8b52f3c7}" />
+    <GuidSymbol name="guidCommands" value="{72e4b0d9-5a13-4c8f-b6e2-1f9c3d7a8046}">
+      <IDSymbol name="ToolsGroup" value="0x1020" />
+      <IDSymbol name="cmdShow" value="0x0100" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

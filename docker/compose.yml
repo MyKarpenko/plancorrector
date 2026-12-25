@@ -1,0 +1,64 @@
+# Local test instances with SQL Agent. Developer edition has the engine features of Enterprise.
+#
+#             Standard   Developer
+#   2019      14319      14329
+#   2022      14322      14332
+#   2025      14325      14335
+#
+#   docker compose -f docker/compose.yml up -d --wait
+#
+# Standard edition needs a license, even though the container starts without one: test use only.
+# The sa password is for local testing only. Override it with PLANSENTRY_SA_PASSWORD.
+x-mssql: &mssql
+  mem_limit: 2560m
+  healthcheck:
+    # -C (trust the certificate) exists only in the newer tools
+    test: ["CMD-SHELL", "if [ -x /opt/mssql-tools18/bin/sqlcmd ]; then S='/opt/mssql-tools18/bin/sqlcmd -C'; else S=/opt/mssql-tools/bin/sqlcmd; fi; $$S -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+    interval: 5s
+    timeout: 5s
+    retries: 40
+    start_period: 20s
+
+x-env: &env
+  ACCEPT_EULA: "Y"
+  MSSQL_AGENT_ENABLED: "true"
+  MSSQL_MEMORY_LIMIT_MB: "2048"
+  MSSQL_SA_PASSWORD: ${PLANSENTRY_SA_PASSWORD:-PlanSentry_Test_2026!}
+
+services:
+  sql2019-std:
+    <<: *mssql
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    container_name: plansentry-sql2019-std
+    environment: { <<: *env, MSSQL_PID: Standard }
+    ports: ["14319:1433"]
+  sql2019-dev:
+    <<: *mssql
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    container_name: plansentry-sql2019-dev
+    environment: { <<: *env, MSSQL_PID: Developer }
+    ports: ["14329:1433"]
+  sql2022-std:
+    <<: *mssql
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: plansentry-sql2022-std
+    environment: { <<: *env, MSSQL_PID: Standard }
+    ports: ["14322:1433"]
+  sql2022-dev:
+    <<: *mssql
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: plansentry-sql2022-dev
+    environment: { <<: *env, MSSQL_PID: Developer }
+    ports: ["14332:1433"]
+  sql2025-std:
+    <<: *mssql
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    container_name: plansentry-sql2025-std
+    environment: { <<: *env, MSSQL_PID: Standard }
+    ports: ["14325:1433"]
+  sql2025-dev:
+    <<: *mssql
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    container_name: plansentry-sql2025-dev
+    environment: { <<: *env, MSSQL_PID: Developer }
+    ports: ["14335:1433"]

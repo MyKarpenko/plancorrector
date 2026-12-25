@@ -1,0 +1,5 @@
+plansentry.config.psd1
+tests/last-run*.csv
+.env
+ssms/src/bin/
+ssms/src/obj/

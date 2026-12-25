@@ -1,0 +1,130 @@
+# PlanSentry
+
+Finds plan regressions in SQL Server's Query Store and forces the better plan. Works on **every edition**, including
+Standard, where the built-in `AUTOMATIC_TUNING (FORCE_LAST_GOOD_PLAN = ON)` is refused.
+
+![The PlanSentry window in SSMS 22](docs/images/ssms-window.png)
+
+How a check works:
+
+1. **Review.** Every plan PlanSentry forced earlier is measured again. If the query does not use clearly less CPU than
+   it did with the regressed plan, if it starts failing, or if forcing itself fails, the force is undone and the query is
+   left alone for a week.
+2. **Find.** For each query that ran recently, the plan it used last is compared with its other plans of the last three
+   days. A regression must pass all of these: a CPU ratio, a Welch t-test (so noise is not acted on), a minimum number
+   of runs, and a minimum total saving.
+3. **Force**, only in `enforce` mode: the largest savings first, a few per run, up to a limit.
+
+Queries that already have a forced plan are skipped, whoever forced it. A force that someone undoes by hand is not repeated.
+
+Tested on SQL Server 2019, 2022 and 2025, Standard and Developer editions. It needs SQL Server 2017 or later.
+
+## Install
+
+You need [dbatools](https://dbatools.io) (`Install-Module dbatools`), and Query Store in `READ_WRITE` on each database.
+
+```powershell
+git clone https://github.com/MyKarpenko/plansentry.git
+cd plansentry
+
+# Record recommendations only
+./Install-PlanSentry.ps1 -SqlInstance sql01 -TargetDatabase Sales -Mode observe -CreateToolDatabase
+
+# Another tool database, two databases, force plans, stricter settings
+./Install-PlanSentry.ps1 -SqlInstance sql01 -ToolDatabase DBA -TargetDatabase Sales, Billing -Mode enforce `
+    -Settings @{ cpu_ratio = 3; max_new_forces = 1 }
+
+# From a file: see plansentry.config.example.psd1
+./Install-PlanSentry.ps1 -ConfigPath ./plansentry.config.psd1
+```
+
+Everything goes into the schema `plansentry` of one tool database (default `dbatools`), plus one Agent job. Running the
+installer again upgrades the procedures and keeps your data and settings.
+
+Without PowerShell, use `sqlcmd` (or SSMS in SQLCMD mode):
+
+```powershell
+sqlcmd -S sql01 -v ToolDatabase=dbatools -i sql/01_schema.sql -i sql/02_procedures.sql
+sqlcmd -S sql01 -d dbatools -Q "EXEC plansentry.set_target @database_name = N'Sales', @mode = 'observe';"
+sqlcmd -S sql01 -v ToolDatabase=dbatools JobName=PlanSentry ScheduleMinutes=15 JobOwner="" -i sql/03_job.sql
+```
+
+## Use
+
+Start with `observe`, read the recommendations for a week, then switch to `enforce`:
+
+```sql
+SELECT * FROM plansentry.finding ORDER BY last_seen_at DESC;    -- what it found and what became of it
+SELECT * FROM plansentry.run ORDER BY run_id DESC;              -- every check, with its own CPU cost
+
+EXEC plansentry.set_target  @database_name = N'Sales', @mode = 'enforce';                          -- off | observe | enforce
+EXEC plansentry.set_setting @name = 'cpu_ratio', @value = 3;                                       -- every database
+EXEC plansentry.set_setting @name = 'cpu_ratio', @value = 4, @database_name = N'Sales';            -- one database
+EXEC plansentry.set_setting @name = 'cpu_ratio', @value = NULL, @database_name = N'Sales';         -- drop the override
+```
+
+A finding's `status`:
+
+| Status | Meaning |
+|---|---|
+| `recommended` | Found, not forced |
+| `verifying` | Forced, not enough runs yet to judge |
+| `confirmed` | Forced, and measurably cheaper. Still checked on every run |
+| `reverted` | The force did not help and was undone. `note` says why |
+| `released` | Someone else unforced the plan, or it left Query Store |
+| `failed` | SQL Server refused to force the plan |
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `recent_minutes` | 60 | A plan is current if it is the last one the query used in this many minutes |
+| `lookback_hours` | 72 | How far back both plans are measured |
+| `min_runs` | 30 | Executions each plan needs before the two are compared |
+| `cpu_ratio` | 2 | The current plan must use this many times the CPU of the better plan |
+| `min_t_score` | 4 | Welch t statistic the difference must reach |
+| `min_saving_ms` | 10000 | CPU milliseconds the better plan would have saved in the recent window |
+| `max_error_pct` | 1 | Executions of the better plan, or of a forced plan, that may fail, in percent |
+| `max_new_forces` | 3 | Plans forced per run |
+| `max_active_forces` | 25 | Plans kept forced at once in a database |
+| `verify_runs` | 30 | Executions after a force before it is judged |
+| `verify_max_cpu_pct` | 80 | A forced plan stays if its CPU is at most this percentage of the regressed plan's |
+| `cooldown_hours` | 168 | A query is left alone this long after its force was undone |
+| `retention_days` | 60 | Age at which history is deleted |
+
+## SSMS 22 window
+
+`ssms/` is an extension for SQL Server Management Studio 22. It shows the forced plans with their CPU before and after,
+a chart of each query's plans over time, recommendations, runs and targets. It only reads. If the server has no PlanSentry
+installation, it links here.
+
+```powershell
+./ssms/build.ps1 -Install     # needs Visual Studio 2022 or its Build Tools. Close SSMS first
+```
+
+Then select a server in Object Explorer and choose **Tools > PlanSentry Forced Plans**. The login needs `SELECT` on the schema
+`plansentry`, and `VIEW DATABASE STATE` in the target databases for query texts and the chart.
+
+Microsoft does not officially support third-party extensions in SSMS 22, so an SSMS update may break it.
+
+## Limits
+
+- It compares **CPU per execution**. A query that got slower only because of waits or blocking is not a finding.
+- When a plan was good for days and only recently became expensive, for example because the data grew, its average over the
+  look-back rises slowly. Such cases are found late or not at all. That is on purpose: they are often not the plan's fault.
+- Don't combine `enforce` with `FORCE_LAST_GOOD_PLAN` on the same database. Use `observe` there.
+
+## Uninstall
+
+```powershell
+./Uninstall-PlanSentry.ps1 -SqlInstance sql01 -ToolDatabase dbatools -UnforcePlans
+```
+
+Without `-UnforcePlans`, the plans it forced stay forced.
+
+## Test
+
+`./tests/Invoke-PlanSentryTests.ps1` runs 22 checks on each of six Docker containers. See [docs/TESTING.md](docs/TESTING.md),
+also for running it on your own test servers. Background and results: [the article](docs/blog/automatic-plan-correction-for-standard-edition.md).
+
+## License
+
+[MIT](LICENSE.txt)
