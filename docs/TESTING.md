@@ -99,6 +99,7 @@ They use default settings and databases of their own, which they **drop and recr
 | `Automatic Tuning is available only in the Enterprise ...` | Expected on Standard edition |
 | `job succeeded ... (got Failed)` | Check that SQL Agent runs, then the job history |
 | `Query Store is READ_ONLY`, or not every run recorded | The server is short of memory. Test fewer servers at once, or restart the container |
+| A container exits, and its log says `The file archive [...] is invalid` | The local copy of the image is damaged. Remove its containers and the image (`docker rmi`), then pull it again |
 
 ## The SSMS window
 
