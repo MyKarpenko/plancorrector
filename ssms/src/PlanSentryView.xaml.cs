@@ -27,6 +27,7 @@ namespace PlanSentry.Ssms
         {
             InitializeComponent();
             SetTheme(false);
+            ShowNoServer();   // SSMS restores the window at startup without loading it
         }
 
         public void SetTheme(bool dark)
@@ -51,7 +52,7 @@ namespace PlanSentry.Ssms
                 ToolPicker.Visibility = Visibility.Collapsed;
                 if (server == null)
                 {
-                    ShowMessage("No server selected", "Connect to a SQL Server in Object Explorer, select it, then choose Refresh.", false);
+                    ShowNoServer();
                     return;
                 }
                 RefreshButton.IsEnabled = false;
@@ -76,6 +77,8 @@ namespace PlanSentry.Ssms
             }
             finally { if (load == loads) RefreshButton.IsEnabled = true; }
         }
+
+        void ShowNoServer() => ShowMessage("No server selected", "Connect to a SQL Server in Object Explorer, select it, then choose Refresh.", false);
 
         void ShowMessage(string title, string text, bool link)
         {

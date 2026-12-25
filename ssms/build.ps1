@@ -32,4 +32,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 $vsix = Join-Path $PSScriptRoot 'src/bin/Release/PlanSentry.Ssms.vsix'
 "Built $vsix"
-if ($Install) { Invoke-Installer '/quiet', "`"$vsix`""; 'Installed. In SSMS: Tools > PlanSentry Forced Plans.' }
+if ($Install) {
+    # A rebuild has the same version, which the installer would refuse. SSMS then has to forget the old folder.
+    try { Invoke-Installer '/quiet', "/uninstall:$id" } catch { if (Get-Process ssms -ErrorAction SilentlyContinue) { throw } }
+    Invoke-Installer '/quiet', "`"$vsix`""
+    Start-Process (Join-Path $SsmsIde 'Ssms.exe') -ArgumentList '/updateconfiguration' -Wait
+    'Installed. In SSMS: Tools > PlanSentry Forced Plans.'
+}

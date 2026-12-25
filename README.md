@@ -3,7 +3,7 @@
 Finds plan regressions in SQL Server's Query Store and forces the better plan. Works on **every edition**, including
 Standard, where the built-in `AUTOMATIC_TUNING (FORCE_LAST_GOOD_PLAN = ON)` is refused.
 
-![The PlanSentry window in SSMS 22](docs/images/ssms-window.png)
+![The PlanSentry window in SSMS 22](docs/images/ssms-window.jpg)
 
 How a check works:
 

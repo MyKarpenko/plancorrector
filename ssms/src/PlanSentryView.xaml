@@ -110,17 +110,17 @@
             <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="90" /><RowDefinition Height="6" /><RowDefinition Height="290" MinHeight="120" /></Grid.RowDefinitions>
             <DataGrid x:Name="FindingGrid" SelectionChanged="OnFindingSelected">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="105" />
-                <DataGridTextColumn Header="Database" Binding="{Binding Database}" Width="110" />
-                <DataGridTextColumn Header="Query" Binding="{Binding QueryId}" Width="55" ElementStyle="{StaticResource Number}" />
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="105" MinWidth="105" />
+                <DataGridTextColumn Header="Database" Binding="{Binding Database}" Width="110" MinWidth="110" />
+                <DataGridTextColumn Header="Query" Binding="{Binding QueryId}" Width="55" MinWidth="55" ElementStyle="{StaticResource Number}" />
                 <DataGridTextColumn Header="Text" Binding="{Binding Query}" Width="*" MinWidth="160" />
-                <DataGridTextColumn Header="Plan" Binding="{Binding Plans}" Width="70" />
-                <DataGridTextColumn Header="Regressed CPU ms" Binding="{Binding RegressedCpu, StringFormat=N1}" Width="115" ElementStyle="{StaticResource Number}" />
-                <DataGridTextColumn Header="Better CPU ms" Binding="{Binding BetterCpu, StringFormat=N1}" Width="95" ElementStyle="{StaticResource Number}" />
-                <DataGridTextColumn Header="After force ms" Binding="{Binding AfterCpu, StringFormat=N1}" Width="95" ElementStyle="{StaticResource Number}" />
-                <DataGridTextColumn Header="Change" Binding="{Binding Change, StringFormat=P0}" Width="60" ElementStyle="{StaticResource Number}" />
-                <DataGridTextColumn Header="Runs after" Binding="{Binding AfterRuns, StringFormat=N0}" Width="75" ElementStyle="{StaticResource Number}" />
-                <DataGridTextColumn Header="Forced at" Binding="{Binding ForcedAt, StringFormat=yyyy-MM-dd HH:mm}" Width="115" />
+                <DataGridTextColumn Header="Plan" Binding="{Binding Plans}" Width="70" MinWidth="70" />
+                <DataGridTextColumn Header="Regressed CPU ms" Binding="{Binding RegressedCpu, StringFormat=N1}" Width="115" MinWidth="115" ElementStyle="{StaticResource Number}" />
+                <DataGridTextColumn Header="Better CPU ms" Binding="{Binding BetterCpu, StringFormat=N1}" Width="95" MinWidth="95" ElementStyle="{StaticResource Number}" />
+                <DataGridTextColumn Header="After force ms" Binding="{Binding AfterCpu, StringFormat=N1}" Width="95" MinWidth="95" ElementStyle="{StaticResource Number}" />
+                <DataGridTextColumn Header="Change" Binding="{Binding Change, StringFormat=P0}" Width="60" MinWidth="60" ElementStyle="{StaticResource Number}" />
+                <DataGridTextColumn Header="Runs after" Binding="{Binding AfterRuns, StringFormat=N0}" Width="75" MinWidth="75" ElementStyle="{StaticResource Number}" />
+                <DataGridTextColumn Header="Forced at" Binding="{Binding ForcedAt, StringFormat=yyyy-MM-dd HH:mm}" Width="115" MinWidth="115" />
               </DataGrid.Columns>
             </DataGrid>
             <TextBlock x:Name="EmptyText" Style="{StaticResource Quiet}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -144,24 +144,24 @@
           </Grid>
           <DataGrid x:Name="RunGrid" Visibility="Collapsed">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Started" Binding="{Binding Started, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="135" />
-              <DataGridTextColumn Header="Database" Binding="{Binding Database}" Width="130" />
-              <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="70" />
-              <DataGridTextColumn Header="Outcome" Binding="{Binding Outcome}" Width="75" />
-              <DataGridTextColumn Header="Regressions" Binding="{Binding Regressions}" Width="85" ElementStyle="{StaticResource Number}" />
-              <DataGridTextColumn Header="Forced" Binding="{Binding Forced}" Width="60" ElementStyle="{StaticResource Number}" />
-              <DataGridTextColumn Header="Undone" Binding="{Binding Reverted}" Width="60" ElementStyle="{StaticResource Number}" />
-              <DataGridTextColumn Header="CPU ms" Binding="{Binding CpuMs, StringFormat=N0}" Width="65" ElementStyle="{StaticResource Number}" />
-              <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*" />
+              <DataGridTextColumn Header="Started" Binding="{Binding Started, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="135" MinWidth="135" />
+              <DataGridTextColumn Header="Database" Binding="{Binding Database}" Width="130" MinWidth="130" />
+              <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="70" MinWidth="70" />
+              <DataGridTextColumn Header="Outcome" Binding="{Binding Outcome}" Width="75" MinWidth="75" />
+              <DataGridTextColumn Header="Regressions" Binding="{Binding Regressions}" Width="85" MinWidth="85" ElementStyle="{StaticResource Number}" />
+              <DataGridTextColumn Header="Forced" Binding="{Binding Forced}" Width="60" MinWidth="60" ElementStyle="{StaticResource Number}" />
+              <DataGridTextColumn Header="Undone" Binding="{Binding Reverted}" Width="60" MinWidth="60" ElementStyle="{StaticResource Number}" />
+              <DataGridTextColumn Header="CPU ms" Binding="{Binding CpuMs, StringFormat=N0}" Width="65" MinWidth="65" ElementStyle="{StaticResource Number}" />
+              <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*" MinWidth="150" />
             </DataGrid.Columns>
           </DataGrid>
           <DataGrid x:Name="TargetGrid" Visibility="Collapsed">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Database" Binding="{Binding Database}" Width="200" />
-              <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="90" />
-              <DataGridTextColumn Header="Forced now" Binding="{Binding ForcedNow}" Width="85" ElementStyle="{StaticResource Number}" />
-              <DataGridTextColumn Header="Last check" Binding="{Binding LastRun, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="140" />
-              <DataGridTextColumn Header="Outcome" Binding="{Binding LastOutcome}" Width="*" />
+              <DataGridTextColumn Header="Database" Binding="{Binding Database}" Width="200" MinWidth="200" />
+              <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="90" MinWidth="90" />
+              <DataGridTextColumn Header="Forced now" Binding="{Binding ForcedNow}" Width="85" MinWidth="85" ElementStyle="{StaticResource Number}" />
+              <DataGridTextColumn Header="Last check" Binding="{Binding LastRun, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="140" MinWidth="140" />
+              <DataGridTextColumn Header="Outcome" Binding="{Binding LastOutcome}" Width="*" MinWidth="150" />
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
