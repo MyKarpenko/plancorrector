@@ -89,6 +89,7 @@ They use default settings and databases of their own, which they **drop and recr
 | `tests/Test-WrongForce.ps1` | Tricks PlanSentry into forcing the wrong plan, and checks that it undoes it. 10 checks per server | 3 minutes | `PlanSentryWrong`, `PlanSentryWrongTool` |
 | `tests/Measure-TimeToFix.ps1` | Measures how long regressions last with the real job and 60-minute intervals. One server | up to 80 minutes | `PlanSentryTiming`, `PlanSentryTimingTool`, and the job `PlanSentryTiming` |
 | `tests/Measure-CheckCost.ps1` | Measures the cost of a check with 10,000 queries in Query Store. One server, best with 6 GB of memory or more | about 45 minutes | `PlanSentryLarge`, `PlanSentryLargeTool` |
+| `tests/Compare-WithNative.ps1` | Compares the job on Standard with the built-in feature on Developer. Start the containers first: `docker compose -f docker/compose-compare.yml --profile versions up -d --wait` (or `--profile schedules`) | `-Suite Versions` 15 minutes, `-Suite Schedules` 40 to 100 minutes | `PlanSentryNative`, `PlanSentryNativeTool`, and the job `PlanSentryNative` |
 
 ## Troubleshooting
 

@@ -25,7 +25,8 @@ This post breaks a query on purpose on six servers, and shows what PlanSentry an
 
 **In short:** on all six, PlanSentry found the regression, forced the better plan, and confirmed that CPU per run fell by 50 to 60%.
 When I tricked it into forcing a wrong plan, it noticed and undid that.
-The built-in feature was refused on every Standard server. On every Developer server it worked, and it was faster than PlanSentry.
+The built-in feature was refused on every Standard server. On every Developer server it worked, and it was much faster: it fixed a slow query
+in seconds, where the PlanSentry job needed minutes.
 
 ## The setup
 
@@ -202,7 +203,7 @@ got a bad plan at the same moment on 2022 Standard, and kept running at differen
   shorter.
 
 **15 minutes suits most servers.** Use 5 minutes where a few minutes of a bad plan really hurt, and consider `max_new_forces = 1` there, so that less
-changes at once. Going lower gains little for most queries, because the evidence takes time too.
+changes at once. If many plans go bad at the same moment, they wait for each other: see the comparison below. Going lower gains little for most queries, because the evidence takes time too.
 
 ### What a check costs
 
@@ -228,9 +229,73 @@ The same workload ran in `AutoTuneTest`:
 | 2019, 2022, 2025 Developer | `ON` | good plan forced, state `Verifying` |
 
 Where it is available, it is **faster**. It had already forced the plan when PlanSentry made its first check. It lives in the engine and
-doesn't wait for a schedule, while PlanSentry runs every 15 minutes by default.
+doesn't wait for a schedule. How much faster, and does it make the same decisions? That needed a second test.
 
-So on Enterprise, start with the built-in feature. PlanSentry in `observe` mode can run next to it for a permanent record, since the built-in
+## Side by side: the built-in feature against the job
+
+The same callers ran against both: the built-in feature on Developer, and the PlanSentry job on Standard. Queries were called up to ten times per second, and I measured
+the time that the caller waited. There were two rounds:
+
+- **Fast:** 2019, 2022 and 2025, with the job every minute and 1-minute Query Store intervals.
+- **Realistic:** 2022, with the job every 5 or every 15 minutes and the default 60-minute intervals. It ran for 68 minutes.
+
+A 2022 Standard server without any correction ran next to them.
+
+### How long a query stays slow
+
+![Time until a slow query was fast again, per query](../images/compare-time-to-fix.jpg)
+
+| Realistic round, 8 queries | Median | Slowest |
+|---|---|---|
+| Built-in | 1.6 s | 8.3 s |
+| Job every 5 minutes | 4.0 min | 5.9 min |
+| Job every 15 minutes | 28.3 min | 40.6 min |
+
+The built-in feature wins clearly. The result for 15 minutes looks worse than the schedule alone explains, and there is a reason: PlanSentry
+forces at most three plans per run, and here eleven queries went bad within 13 minutes. The job had *found* each of these eight problems after
+14.2 minutes at most. The rest was waiting for a turn. If many plans can go bad together on your server, for example after a statistics
+update, raise `max_new_forces` or run the job more often.
+
+### The other cases
+
+These are the results of the realistic round:
+
+| Case | Built-in | Job every 5 min | Job every 15 min |
+|---|---|---|---|
+| New plan runs into the caller's 1-second timeout | 4 calls lost | 72 calls lost | 370 calls lost |
+| Somebody forced a bad plan by hand | left alone | left alone | left alone |
+| Calls are slow because of blocking, not the plan | nothing forced | nothing forced | nothing forced |
+| Index of the forced plan is dropped | unforced at once | unforced after 4.3 min | unforced after 4.3 min |
+| Forced plan becomes the wrong one | undone after 28 min | undone after 39 min | undone after 49 min |
+
+The dropped index was noticed at the next run of the job, which happened to come 4.3 minutes later on both servers. Without correction, the timeout case
+lost 4,055 calls. The fast round gave the same decisions on all three versions, with one exception, which is the last row.
+
+### When the forced plan becomes the wrong one
+
+This is the case to worry about. The plan was forced correctly, and then the callers started to ask for other values, for which it is a bad plan:
+
+![The forced plan becomes the wrong one](../images/compare-wrong-plan.jpg)
+
+Until the force was undone, calls took about 0.6 seconds. On the server **without** correction, they took about 0.07 seconds. So for about half an hour or more,
+both tools made this query about nine times slower than doing nothing.
+
+In the fast round, PlanSentry undid the force within 80 seconds, and the built-in feature had not done so after 7 minutes. With realistic settings it was the other
+way round. PlanSentry has to wait for the next Query Store interval, so with 60-minute intervals it can take an hour or more. If your parameter values change a lot,
+use 15-minute intervals.
+
+### The comparison found a bug
+
+In the first fast round, PlanSentry undid one of its 24 forces although it was correct. SQL Server had kept running the old plan from its cache after the
+force. PlanSentry measured that plan, and concluded that forcing had not helped.
+
+Under load I could reproduce the cause in 3 of 378 forces. PlanSentry now removes the query's old plans from the cache right after forcing, and no longer counts their
+runs. With the old plans removed, it happened in 0 of 372 forces. I then repeated the fast round, and all numbers above are from the fixed version. If you force plans by hand, check that the
+forced plan is really the one that runs.
+
+### Which one to use
+
+On Enterprise, start with the built-in feature. PlanSentry in `observe` mode can run next to it for a permanent record, since the built-in
 recommendations are lost at restart. On Standard there is no built-in option, and this fills the gap.
 
 ## What it looks like in SSMS 22
@@ -263,6 +328,8 @@ shows is also in `plansentry.finding` and `plansentry.run`.
 
 ## What this test does not prove
 
+- The comparison used small queries with clear regressions, on one PC, and each result comes from a single run. Trust the pattern more than the exact seconds.
+- PlanSentry only compares CPU. A plan that is worse because it reads more or asks for too much memory is not found unless it also uses more CPU.
 - One query with one clear regression is an easy case. Real workloads are noisier, which is why the first week should be in `observe`.
 - The cost was measured with up to 200,000 runtime rows, and with no regressions to handle. A very busy server can hold more. Look at `cpu_ms` in
   `plansentry.run` during the first week.
@@ -281,6 +348,13 @@ git clone https://github.com/MyKarpenko/plansentry.git
 cd plansentry
 ./tests/Invoke-PlanSentryTests.ps1 -KeepContainers    # steps 1 to 4
 ./tests/Test-WrongForce.ps1                           # step 5
+```
+
+The side-by-side comparison has its own containers. The fast round needs about 18 GB of memory for Docker:
+
+```powershell
+docker compose -f docker/compose-compare.yml --profile versions up -d --wait
+./tests/Compare-WithNative.ps1 -Suite Versions
 ```
 
 Or install it on a server, recommendations only:

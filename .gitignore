@@ -3,3 +3,4 @@ tests/last-run*.csv
 .env
 ssms/src/bin/
 ssms/src/obj/
+tests/compare-*/
