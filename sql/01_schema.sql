@@ -78,8 +78,14 @@ CREATE TABLE plansentry.finding
     after_runs       bigint          NULL,
     after_cpu_ms     float           NULL,
     closed_at        datetime2(3)    NULL,
-    note             nvarchar(2048)  NULL
+    note             nvarchar(2048)  NULL,
+    evictions        int             NOT NULL CONSTRAINT df_finding_evictions DEFAULT (0),   -- times the old plan had to be cleared again
+    evicted_at       datetime2(3)    NULL
 );
+
+/* Added later: upgrade tables of earlier versions. */
+IF COL_LENGTH(N'plansentry.finding', N'evictions') IS NULL
+    ALTER TABLE plansentry.finding ADD evictions int NOT NULL CONSTRAINT df_finding_evictions DEFAULT (0), evicted_at datetime2(3) NULL;
 
 /* At most one open finding per query. */
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'plansentry.finding') AND name = N'ux_finding_open')

@@ -290,7 +290,8 @@ In the first fast round, PlanSentry undid one of its 24 forces although it was c
 force. PlanSentry measured that plan, and concluded that forcing had not helped.
 
 Under load I could reproduce the cause in 3 of 378 forces. PlanSentry now removes the query's old plans from the cache right after forcing, and no longer counts their
-runs. With the old plans removed, it happened in 0 of 372 forces. I then repeated the fast round, and all numbers above are from the fixed version. If you force plans by hand, check that the
+runs. With the old plans removed, it happened in 0 of 372 forces. I then repeated the fast round, and all numbers in this comparison are from the fixed version. Steps 1 to 5,
+the timing and the check costs were measured before the fix. If you force plans by hand, check that the
 forced plan is really the one that runs.
 
 ### Which one to use

@@ -44,13 +44,15 @@ BEGIN
 END;
 GO
 /*  Removes one query's plans from the plan cache. Under load, SQL Server sometimes keeps running the cached plan after another
-    one was forced. Without permission to do this (ALTER SERVER STATE), nothing happens. */
+    one was forced. If this fails, for example without permission (ALTER SERVER STATE), @error says why. */
 CREATE OR ALTER PROCEDURE plansentry.evict_plans
     @database_name sysname,
-    @query_id      bigint
+    @query_id      bigint,
+    @error         nvarchar(2048) = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET @error = NULL;
     DECLARE @in_db nvarchar(300) = QUOTENAME(@database_name) + N'.sys.sp_executesql', @query_hash binary(8), @sql nvarchar(max) = N'';
     BEGIN TRY
         EXEC @in_db N'SELECT @query_hash = query_hash FROM sys.query_store_query WHERE query_id = @query_id;',
@@ -63,6 +65,7 @@ BEGIN
         EXEC sys.sp_executesql @sql;
     END TRY
     BEGIN CATCH
+        SET @error = ERROR_MESSAGE();
         IF @@TRANCOUNT > 0 ROLLBACK;    -- the check itself goes on
     END CATCH;
 END;
@@ -79,7 +82,8 @@ BEGIN
     DECLARE @in_db nvarchar(300) = QUOTENAME(@database_name) + N'.sys.sp_executesql',
             @unforce nvarchar(300) = QUOTENAME(@database_name) + N'.sys.sp_query_store_unforce_plan',
             @now datetime2(3) = SYSUTCDATETIME(),
-            @recent_minutes int, @verify_runs int, @max_cpu_pct float, @max_error_pct float;
+            @recent_minutes int, @verify_runs int, @max_cpu_pct float, @max_error_pct float,
+            @max_evictions int = 3;    -- times the old plan is cleared again before the force is undone
 
     SELECT @recent_minutes = MAX(CASE name WHEN 'recent_minutes'     THEN value END),
            @verify_runs    = MAX(CASE name WHEN 'verify_runs'        THEN value END),
@@ -91,21 +95,22 @@ BEGIN
     CREATE TABLE #force
     (
         finding_id bigint PRIMARY KEY, query_id bigint, plan_id bigint, regressed_plan bigint, since datetime2(3), regressed_cpu_ms float,
+        evictions int, evicted_at datetime2(3) NULL,
         still_forced bit NULL, not_used bit NOT NULL DEFAULT 0, failure nvarchar(256) COLLATE DATABASE_DEFAULT NULL,
         runs bigint NULL, failed_runs bigint NULL, cpu_ms float NULL, verdict nvarchar(400) COLLATE DATABASE_DEFAULT NULL
     );
-    INSERT #force (finding_id, query_id, plan_id, regressed_plan, since, regressed_cpu_ms)
+    INSERT #force (finding_id, query_id, plan_id, regressed_plan, since, regressed_cpu_ms, evictions, evicted_at)
     SELECT finding_id, query_id, better_plan, regressed_plan,
            CASE WHEN status = 'confirmed' AND DATEADD(MINUTE, -@recent_minutes, @now) > forced_at
                 THEN DATEADD(MINUTE, -@recent_minutes, @now) ELSE forced_at END,
-           regressed_cpu_ms
+           regressed_cpu_ms, evictions, evicted_at
     FROM plansentry.finding
     WHERE database_name = @database_name AND status IN ('verifying', 'confirmed');
     IF @@ROWCOUNT = 0 RETURN;
 
     /*  Runs are counted for the whole query: a forced plan can come back under an equivalent plan with a new id.
         Only the regressed plan is left out: its runs say nothing about the forced one. If it is still the plan in use,
-        the force has not taken effect yet. */
+        the force has not taken effect yet. Runs from before it was last cleared from the cache do not count. */
     EXEC @in_db N'
         UPDATE f SET still_forced = p.is_forced_plan,
                      failure = CASE WHEN p.force_failure_count > 0 THEN p.last_force_failure_reason_desc END
@@ -131,7 +136,8 @@ BEGIN
             WHERE p.query_id = f.query_id
             ORDER BY rs.last_execution_time DESC
         ) AS l
-        WHERE l.plan_id = f.regressed_plan AND l.last_execution_time > f.since;';
+        WHERE l.plan_id = f.regressed_plan AND l.last_execution_time > f.since
+          AND (f.evicted_at IS NULL OR l.last_execution_time > f.evicted_at);';
 
     /* Unforced by someone else, or the plan was removed from Query Store: no longer ours. */
     UPDATE r SET status = 'released', closed_at = @now, note = N'No longer forced in Query Store'
@@ -139,19 +145,26 @@ BEGIN
     WHERE ISNULL(f.still_forced, 0) = 0;
     DELETE #force WHERE ISNULL(still_forced, 0) = 0;
 
-    DECLARE @finding_id bigint, @query_id bigint, @plan_id bigint, @verdict nvarchar(400);
+    DECLARE @finding_id bigint, @query_id bigint, @plan_id bigint, @verdict nvarchar(400), @error nvarchar(2048);
     WHILE 1 = 1
     BEGIN
-        SELECT TOP (1) @finding_id = finding_id, @query_id = query_id FROM #force WHERE not_used = 1 AND failure IS NULL ORDER BY finding_id;
+        SELECT TOP (1) @finding_id = finding_id, @query_id = query_id FROM #force
+        WHERE not_used = 1 AND failure IS NULL AND evictions < @max_evictions ORDER BY finding_id;
         IF @@ROWCOUNT = 0 BREAK;
         DELETE #force WHERE finding_id = @finding_id;
-        EXEC plansentry.evict_plans @database_name = @database_name, @query_id = @query_id;
-        UPDATE plansentry.finding SET note = N'The old plan was still running after the force, and was removed from the plan cache'
+        EXEC plansentry.evict_plans @database_name = @database_name, @query_id = @query_id, @error = @error OUTPUT;
+        UPDATE plansentry.finding
+        SET evictions += 1, evicted_at = SYSUTCDATETIME(),
+            note = LEFT(CONCAT(N'The old plan was still running after the force. ',
+                               CASE WHEN @error IS NULL THEN N'It was removed from the plan cache'
+                                    ELSE CONCAT(N'It could not be removed from the plan cache: ', @error) END), 2048)
         WHERE finding_id = @finding_id;
     END;
 
     UPDATE #force SET verdict = CASE
         WHEN failure IS NOT NULL THEN CONCAT(N'Forcing fails: ', failure)
+        WHEN not_used = 1 THEN LEFT(CONCAT(N'Gave up after ', evictions, N' attempts. ',
+            (SELECT r.note FROM plansentry.finding AS r WHERE r.finding_id = #force.finding_id)), 400)
         WHEN runs >= @verify_runs AND failed_runs * 100.0 / runs > @max_error_pct
             THEN CONCAT(failed_runs, N' of ', runs, N' runs failed after the force')
         WHEN runs >= @verify_runs AND cpu_ms > regressed_cpu_ms * @max_cpu_pct / 100
@@ -159,7 +172,8 @@ BEGIN
                         CONVERT(decimal(18,2), regressed_cpu_ms), N' ms') END;
 
     UPDATE r SET after_runs = f.runs, after_cpu_ms = f.cpu_ms,
-                 status = CASE WHEN f.verdict IS NULL AND f.runs >= @verify_runs THEN 'confirmed' ELSE r.status END
+                 status = CASE WHEN f.verdict IS NULL AND f.runs >= @verify_runs THEN 'confirmed' ELSE r.status END,
+                 evictions = CASE WHEN f.verdict IS NULL AND f.runs >= @verify_runs THEN 0 ELSE r.evictions END
     FROM plansentry.finding AS r JOIN #force AS f ON f.finding_id = r.finding_id
     WHERE f.runs IS NOT NULL;
 

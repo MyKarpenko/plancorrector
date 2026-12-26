@@ -8,7 +8,7 @@ Standard, where the built-in `AUTOMATIC_TUNING (FORCE_LAST_GOOD_PLAN = ON)` is r
 How a check works:
 
 1. **Review.** Every plan PlanSentry forced earlier is measured again. If the query does not use clearly less CPU than
-   it did with the regressed plan, if it starts failing, or if forcing itself fails, the force is undone and the query is
+   it did with the regressed plan, if it starts failing, if forcing itself fails, or if the old plan keeps running anyway, the force is undone and the query is
    left alone for a week.
 2. **Find.** For each query that ran recently, the plan it used last is compared with its other plans of the last three
    days. A regression must pass all of these: a CPU ratio, a Welch t-test (so noise is not acted on), a minimum number
