@@ -43,6 +43,30 @@ BEGIN
     END;
 END;
 GO
+/*  Removes one query's plans from the plan cache. Under load, SQL Server sometimes keeps running the cached plan after another
+    one was forced. Without permission to do this (ALTER SERVER STATE), nothing happens. */
+CREATE OR ALTER PROCEDURE plansentry.evict_plans
+    @database_name sysname,
+    @query_id      bigint
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @in_db nvarchar(300) = QUOTENAME(@database_name) + N'.sys.sp_executesql', @query_hash binary(8), @sql nvarchar(max) = N'';
+    BEGIN TRY
+        EXEC @in_db N'SELECT @query_hash = query_hash FROM sys.query_store_query WHERE query_id = @query_id;',
+             N'@query_id bigint, @query_hash binary(8) OUTPUT', @query_id = @query_id, @query_hash = @query_hash OUTPUT;
+
+        SELECT @sql += CONCAT(N'DBCC FREEPROCCACHE (', CONVERT(nvarchar(200), h.plan_handle, 1), N') WITH NO_INFOMSGS;')
+        FROM (SELECT DISTINCT plan_handle FROM sys.dm_exec_query_stats WHERE query_hash = @query_hash) AS h
+        CROSS APPLY sys.dm_exec_plan_attributes(h.plan_handle) AS a
+        WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID(@database_name);
+        EXEC sys.sp_executesql @sql;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK;    -- the check itself goes on
+    END CATCH;
+END;
+GO
 /* Judges the plans PlanSentry has forced in one database, and undoes the ones that did not help. */
 CREATE OR ALTER PROCEDURE plansentry.review_forces
     @database_name sysname,
@@ -66,12 +90,12 @@ BEGIN
     /* A new force is judged on everything since the force. A confirmed one is judged again on recent runs. */
     CREATE TABLE #force
     (
-        finding_id bigint PRIMARY KEY, query_id bigint, plan_id bigint, since datetime2(3), regressed_cpu_ms float,
-        still_forced bit NULL, failure nvarchar(256) COLLATE DATABASE_DEFAULT NULL,
+        finding_id bigint PRIMARY KEY, query_id bigint, plan_id bigint, regressed_plan bigint, since datetime2(3), regressed_cpu_ms float,
+        still_forced bit NULL, not_used bit NOT NULL DEFAULT 0, failure nvarchar(256) COLLATE DATABASE_DEFAULT NULL,
         runs bigint NULL, failed_runs bigint NULL, cpu_ms float NULL, verdict nvarchar(400) COLLATE DATABASE_DEFAULT NULL
     );
-    INSERT #force (finding_id, query_id, plan_id, since, regressed_cpu_ms)
-    SELECT finding_id, query_id, better_plan,
+    INSERT #force (finding_id, query_id, plan_id, regressed_plan, since, regressed_cpu_ms)
+    SELECT finding_id, query_id, better_plan, regressed_plan,
            CASE WHEN status = 'confirmed' AND DATEADD(MINUTE, -@recent_minutes, @now) > forced_at
                 THEN DATEADD(MINUTE, -@recent_minutes, @now) ELSE forced_at END,
            regressed_cpu_ms
@@ -79,7 +103,9 @@ BEGIN
     WHERE database_name = @database_name AND status IN ('verifying', 'confirmed');
     IF @@ROWCOUNT = 0 RETURN;
 
-    /* Runs are counted for the whole query: a forced plan can come back under an equivalent plan with a new id. */
+    /*  Runs are counted for the whole query: a forced plan can come back under an equivalent plan with a new id.
+        Only the regressed plan is left out: its runs say nothing about the forced one. If it is still the plan in use,
+        the force has not taken effect yet. */
     EXEC @in_db N'
         UPDATE f SET still_forced = p.is_forced_plan,
                      failure = CASE WHEN p.force_failure_count > 0 THEN p.last_force_failure_reason_desc END
@@ -93,14 +119,36 @@ BEGIN
                    SUM(rs.count_executions * rs.avg_cpu_time) / SUM(rs.count_executions) / 1000 AS cpu_ms
             FROM sys.query_store_plan AS p
             JOIN sys.query_store_runtime_stats AS rs ON rs.plan_id = p.plan_id
-            WHERE p.query_id = f.query_id AND rs.first_execution_time >= f.since
-        ) AS a;';
+            WHERE p.query_id = f.query_id AND p.plan_id <> f.regressed_plan AND rs.first_execution_time >= f.since
+        ) AS a;
+
+        UPDATE f SET not_used = 1
+        FROM #force AS f
+        CROSS APPLY (
+            SELECT TOP (1) p.plan_id, rs.last_execution_time
+            FROM sys.query_store_plan AS p
+            JOIN sys.query_store_runtime_stats AS rs ON rs.plan_id = p.plan_id
+            WHERE p.query_id = f.query_id
+            ORDER BY rs.last_execution_time DESC
+        ) AS l
+        WHERE l.plan_id = f.regressed_plan AND l.last_execution_time > f.since;';
 
     /* Unforced by someone else, or the plan was removed from Query Store: no longer ours. */
     UPDATE r SET status = 'released', closed_at = @now, note = N'No longer forced in Query Store'
     FROM plansentry.finding AS r JOIN #force AS f ON f.finding_id = r.finding_id
     WHERE ISNULL(f.still_forced, 0) = 0;
     DELETE #force WHERE ISNULL(still_forced, 0) = 0;
+
+    DECLARE @finding_id bigint, @query_id bigint, @plan_id bigint, @verdict nvarchar(400);
+    WHILE 1 = 1
+    BEGIN
+        SELECT TOP (1) @finding_id = finding_id, @query_id = query_id FROM #force WHERE not_used = 1 AND failure IS NULL ORDER BY finding_id;
+        IF @@ROWCOUNT = 0 BREAK;
+        DELETE #force WHERE finding_id = @finding_id;
+        EXEC plansentry.evict_plans @database_name = @database_name, @query_id = @query_id;
+        UPDATE plansentry.finding SET note = N'The old plan was still running after the force, and was removed from the plan cache'
+        WHERE finding_id = @finding_id;
+    END;
 
     UPDATE #force SET verdict = CASE
         WHEN failure IS NOT NULL THEN CONCAT(N'Forcing fails: ', failure)
@@ -115,7 +163,6 @@ BEGIN
     FROM plansentry.finding AS r JOIN #force AS f ON f.finding_id = r.finding_id
     WHERE f.runs IS NOT NULL;
 
-    DECLARE @finding_id bigint, @query_id bigint, @plan_id bigint, @verdict nvarchar(400);
     WHILE 1 = 1
     BEGIN
         SELECT TOP (1) @finding_id = finding_id, @query_id = query_id, @plan_id = plan_id, @verdict = verdict
@@ -278,6 +325,7 @@ BEGIN
         BEGIN TRY
             EXEC @force @query_id = @query_id, @plan_id = @plan_id;
             SET @forced += 1;
+            EXEC plansentry.evict_plans @database_name = @database_name, @query_id = @query_id;
         END TRY
         BEGIN CATCH
             UPDATE plansentry.finding SET status = 'failed', closed_at = SYSUTCDATETIME(), note = ERROR_MESSAGE()

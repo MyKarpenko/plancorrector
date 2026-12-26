@@ -191,7 +191,7 @@ try {
     Install -Mode observe -Targets $TestDatabase
     foreach ($s in $servers) {
         $n = (Q $s $ToolDatabase "SELECT COUNT(*) AS n FROM sys.objects WHERE schema_id = SCHEMA_ID(N'plansentry') AND type IN ('U', 'P', 'V');").n
-        Assert ($n -eq 12) $s.Name "5 tables, 6 procedures and 1 view exist (got $n)"
+        Assert ($n -eq 13) $s.Name "5 tables, 7 procedures and 1 view exist (got $n)"
         $job = Get-DbaAgentJob -SqlInstance $s -Job $JobName
         Assert ($null -ne $job -and @($job.JobSchedules).Count -eq 1 -and $job.JobSchedules[0].FrequencySubDayInterval -eq 15) $s.Name 'one job with one 15-minute schedule'
         $t = @(Q $s $ToolDatabase 'SELECT * FROM plansentry.target')

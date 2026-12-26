@@ -19,7 +19,7 @@ GO
 USE [$(ToolDatabase)];
 GO
 DROP PROCEDURE IF EXISTS plansentry.run_all, plansentry.check_database, plansentry.find_regressions,
-    plansentry.review_forces, plansentry.set_setting, plansentry.set_target;
+    plansentry.review_forces, plansentry.evict_plans, plansentry.set_setting, plansentry.set_target;
 DROP VIEW IF EXISTS plansentry.effective_setting;
 DROP TABLE IF EXISTS plansentry.setting_override, plansentry.setting, plansentry.finding, plansentry.run, plansentry.target;
 DROP SCHEMA IF EXISTS plansentry;
