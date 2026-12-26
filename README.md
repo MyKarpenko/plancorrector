@@ -137,6 +137,8 @@ also for running it on your own test servers. Background and results: [the artic
 
 If PlanSentry saves you some CPU, you can [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
 
+Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. See [karpenkodba.com](https://karpenkodba.com) or [message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
+
 ## License
 
 [MIT](LICENSE.txt)
