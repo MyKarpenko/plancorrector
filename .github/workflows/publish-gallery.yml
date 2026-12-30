@@ -6,6 +6,11 @@ name: Publish to SSMS Gallery
 on:
   release:
     types: [published]
+  workflow_dispatch:   # uploads a release that is already published
+    inputs:
+      tag:
+        description: Release tag, such as v0.1.0
+        required: true
 
 permissions:
   contents: read
@@ -17,7 +22,7 @@ jobs:
       - name: Download the VSIX from the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern PlanCorrector.Ssms.vsix
 
       - name: Upload to the SSMS Gallery
