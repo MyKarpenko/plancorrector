@@ -12,8 +12,8 @@
     <ProjectTypeGuids>{82b43b9b-a64c-4715-b499-d71e9ca2bd60};{60dc8134-eba5-43b8-bcc9-bb4bc16c2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
     <ProjectGuid>{8D5B1C3E-46F2-4B7A-9A0D-7E1F3C2B5D64}</ProjectGuid>
     <OutputType>Library</OutputType>
-    <RootNamespace>PlanSentry.Ssms</RootNamespace>
-    <AssemblyName>PlanSentry.Ssms</AssemblyName>
+    <RootNamespace>PlanCorrector.Ssms</RootNamespace>
+    <AssemblyName>PlanCorrector.Ssms</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <LangVersion>latest</LangVersion>
     <Optimize>true</Optimize>
@@ -29,15 +29,15 @@
     <!-- async void: event handlers only, each one catches everything -->
     <NoWarn>VSTHRD100</NoWarn>
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
-    <TargetVsixContainerName>PlanSentry.Ssms.vsix</TargetVsixContainerName>
+    <TargetVsixContainerName>PlanCorrector.Ssms.vsix</TargetVsixContainerName>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="AssemblyInfo.cs" />
-    <Compile Include="PlanSentryPackage.cs" />
-    <Compile Include="PlanSentryData.cs" />
+    <Compile Include="PlanCorrectorPackage.cs" />
+    <Compile Include="PlanCorrectorData.cs" />
     <Compile Include="CpuChart.cs" />
-    <Compile Include="PlanSentryView.xaml.cs"><DependentUpon>PlanSentryView.xaml</DependentUpon></Compile>
-    <Page Include="PlanSentryView.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
+    <Compile Include="PlanCorrectorView.xaml.cs"><DependentUpon>PlanCorrectorView.xaml</DependentUpon></Compile>
+    <Page Include="PlanCorrectorView.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
     <None Include="source.extension.vsixmanifest"><SubType>Designer</SubType></None>
     <VSCTCompile Include="Commands.vsct"><ResourceName>Menus.ctmenu</ResourceName></VSCTCompile>
     <Content Include="..\..\LICENSE.txt"><Link>LICENSE.txt</Link><IncludeInVSIX>true</IncludeInVSIX></Content>

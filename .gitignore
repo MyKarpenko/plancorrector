@@ -1,4 +1,4 @@
-plansentry.config.psd1
+plancorrector.config.psd1
 tests/last-run*.csv
 .env
 ssms/src/bin/

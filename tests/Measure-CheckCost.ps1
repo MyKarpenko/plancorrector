@@ -1,17 +1,17 @@
 <#
 .SYNOPSIS
-    Measures what one PlanSentry check costs on a Query Store with thousands of queries.
+    Measures what one PlanCorrector check costs on a Query Store with thousands of queries.
 
 .DESCRIPTION
     Runs many different queries, each with two plans, once per one-minute interval, and measures a check as history grows.
-    Drops and recreates the databases PlanSentryLarge and PlanSentryLargeTool. No Agent job.
+    Drops and recreates the databases PlanCorrectorLarge and PlanCorrectorLargeTool. No Agent job.
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
     [string] $SqlInstance = 'localhost,14325',
     [string] $SqlLogin = 'sa',
-    [string] $SaPassword = $(if ($env:PLANSENTRY_SA_PASSWORD) { $env:PLANSENTRY_SA_PASSWORD } else { 'PlanSentry_Test_2026!' }),
+    [string] $SaPassword = $(if ($env:PLANCORRECTOR_SA_PASSWORD) { $env:PLANCORRECTOR_SA_PASSWORD } else { 'PlanCorrector_Test_2026!' }),
     [int]    $Queries = 10000,
     [int]    $Minutes = 20,
     # Smaller for servers with little memory: too many new queries at once put Query Store in READ_ONLY.
@@ -22,7 +22,7 @@ Import-Module dbatools
 Set-DbatoolsConfig -FullName sql.connection.trustcert -Value $true
 Set-DbatoolsConfig -FullName sql.connection.encrypt -Value $false
 $cred = [pscredential]::new($SqlLogin, (ConvertTo-SecureString $SaPassword -AsPlainText -Force))
-$db = 'PlanSentryLarge'; $tool = 'PlanSentryLargeTool'
+$db = 'PlanCorrectorLarge'; $tool = 'PlanCorrectorLargeTool'
 $s = Connect-DbaInstance -SqlInstance $SqlInstance -SqlCredential $cred
 function Q([string] $Sql, [string] $Database = $db) { Invoke-DbaQuery -SqlInstance $s -Database $Database -Query $Sql -EnableException -QueryTimeout 600 }
 foreach ($d in $db, $tool) { Q "IF DB_ID(N'$d') IS NOT NULL BEGIN ALTER DATABASE [$d] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$d]; END;" master }
@@ -33,7 +33,7 @@ Q "IF EXISTS (SELECT 1 FROM sys.database_scoped_configurations WHERE name = N'PA
     EXEC (N'ALTER DATABASE SCOPED CONFIGURATION SET PARAMETER_SENSITIVE_PLAN_OPTIMIZATION = OFF;');
    CREATE TABLE dbo.t (id int IDENTITY PRIMARY KEY, k int NOT NULL, pad char(200) NOT NULL DEFAULT ('x'));
    INSERT dbo.t (k) SELECT TOP (2000) 1 FROM sys.all_columns; INSERT dbo.t (k) SELECT TOP (5) 2 FROM sys.all_columns; CREATE INDEX IX_t_k ON dbo.t (k);"
-& (Join-Path $PSScriptRoot '../Install-PlanSentry.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $tool -TargetDatabase $db -Mode observe -CreateToolDatabase -SkipJob
+& (Join-Path $PSScriptRoot '../Install-PlanCorrector.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $tool -TargetDatabase $db -Mode observe -CreateToolDatabase -SkipJob
 
 function Wait-Writable {
     Q 'EXEC sys.sp_query_store_flush_db;' | Out-Null
@@ -71,8 +71,8 @@ foreach ($minute in 1..$Minutes) {
     if ($minute -in 2, 5, 10, 20, $Minutes) {
         $took = $clock.Elapsed.TotalSeconds
         Wait-Writable
-        1..3 | ForEach-Object { Q "EXEC plansentry.check_database @database_name = N'$db';" $tool }
-        $r = @(Q "SELECT TOP (3) outcome, message, cpu_ms, DATEDIFF(MILLISECOND, started_at, finished_at) AS ms, regressions FROM plansentry.run ORDER BY run_id DESC;" $tool)
+        1..3 | ForEach-Object { Q "EXEC plancorrector.check_database @database_name = N'$db';" $tool }
+        $r = @(Q "SELECT TOP (3) outcome, message, cpu_ms, DATEDIFF(MILLISECOND, started_at, finished_at) AS ms, regressions FROM plancorrector.run ORDER BY run_id DESC;" $tool)
         $z = Q "SELECT (SELECT COUNT(*) FROM sys.query_store_query) AS q, (SELECT COUNT(*) FROM sys.query_store_plan) AS p, (SELECT COUNT(*) FROM sys.query_store_runtime_stats) AS r,
                        (SELECT current_storage_size_mb FROM sys.database_query_store_options) AS mb, (SELECT actual_state_desc FROM sys.database_query_store_options) AS st;"
         Write-Host ("{0} minute {1,2}: {2:N0} queries, {3:N0} plans, {4:N0} runtime rows, {5} MB, {6} | check CPU {7} ms, elapsed {8} ms, regressions {9}, {10} {11} (workload {12:N0} s)" -f $SqlInstance, $minute, $z.q, $z.p, $z.r, $z.mb, $z.st,

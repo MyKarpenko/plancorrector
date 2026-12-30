@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace PlanSentry.Ssms
+namespace PlanCorrector.Ssms
 {
     /// <summary>CPU per run over time: the better plan, the regressed plan, and any other plans of the query.</summary>
     public sealed class CpuChart : FrameworkElement

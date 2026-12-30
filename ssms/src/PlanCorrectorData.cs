@@ -4,7 +4,7 @@ using System.Data;
 using System.Globalization;
 using System.Linq;
 
-namespace PlanSentry.Ssms
+namespace PlanCorrector.Ssms
 {
     public sealed class ServerSource
     {
@@ -84,7 +84,7 @@ namespace PlanSentry.Ssms
     }
 
     /// <summary>Everything the window reads. It only ever runs SELECT statements.</summary>
-    public static class PlanSentryData
+    public static class PlanCorrectorData
     {
         public static Snapshot Load(ServerSource server, string toolDatabase)
         {
@@ -94,7 +94,7 @@ namespace PlanSentry.Ssms
                 var snapshot = new Snapshot
                 {
                     ToolDatabases = Read(c, @"SELECT name FROM sys.databases
-                        WHERE state = 0 AND HAS_DBACCESS(name) = 1 AND OBJECT_ID(QUOTENAME(name) + N'.plansentry.finding', N'U') IS NOT NULL
+                        WHERE state = 0 AND HAS_DBACCESS(name) = 1 AND OBJECT_ID(QUOTENAME(name) + N'.plancorrector.finding', N'U') IS NOT NULL
                         ORDER BY name;", r => r.GetString(0))
                 };
                 if (snapshot.ToolDatabases.Count == 0) return snapshot;
@@ -103,7 +103,7 @@ namespace PlanSentry.Ssms
 
                 snapshot.Findings.AddRange(Read(c, $@"SELECT TOP (500) finding_id, database_name, query_id, regressed_plan, better_plan, status,
                         regressed_runs, regressed_cpu_ms, better_cpu_ms, saving_ms, first_seen_at, last_seen_at, forced_at, after_runs, after_cpu_ms, note
-                    FROM {tool}.plansentry.finding
+                    FROM {tool}.plancorrector.finding
                     ORDER BY CASE WHEN status IN ('verifying', 'confirmed') THEN 0 WHEN status = 'recommended' THEN 1 ELSE 2 END,
                              last_seen_at DESC, finding_id DESC;",
                     r => new Finding
@@ -116,7 +116,7 @@ namespace PlanSentry.Ssms
                     }));
 
                 snapshot.Runs.AddRange(Read(c, $@"SELECT TOP (200) started_at, database_name, mode, outcome, regressions, forced, reverted, cpu_ms, message
-                    FROM {tool}.plansentry.run ORDER BY run_id DESC;",
+                    FROM {tool}.plancorrector.run ORDER BY run_id DESC;",
                     r => new RunRow
                     {
                         Started = Local(r, 0).Value, Database = r.GetString(1), Mode = r.GetString(2), Outcome = r.GetString(3), Regressions = r.GetInt32(4),
@@ -124,9 +124,9 @@ namespace PlanSentry.Ssms
                     }));
 
                 snapshot.Targets.AddRange(Read(c, $@"SELECT t.database_name, t.mode, l.started_at, l.outcome,
-                        (SELECT COUNT(*) FROM {tool}.plansentry.finding AS f WHERE f.database_name = t.database_name AND f.status IN ('verifying', 'confirmed'))
-                    FROM {tool}.plansentry.target AS t
-                    OUTER APPLY (SELECT TOP (1) started_at, outcome FROM {tool}.plansentry.run AS r WHERE r.database_name = t.database_name ORDER BY run_id DESC) AS l
+                        (SELECT COUNT(*) FROM {tool}.plancorrector.finding AS f WHERE f.database_name = t.database_name AND f.status IN ('verifying', 'confirmed'))
+                    FROM {tool}.plancorrector.target AS t
+                    OUTER APPLY (SELECT TOP (1) started_at, outcome FROM {tool}.plancorrector.run AS r WHERE r.database_name = t.database_name ORDER BY run_id DESC) AS l
                     ORDER BY t.database_name;",
                     r => new TargetRow
                     {
@@ -191,7 +191,7 @@ namespace PlanSentry.Ssms
         static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
         static string InDatabase(string database, string sql) => $"EXEC {Quote(database)}.sys.sp_executesql N'{sql.Replace("'", "''")}';";
 
-        /// <summary>PlanSentry stores UTC.</summary>
+        /// <summary>PlanCorrector stores UTC.</summary>
         static DateTime? Local(IDataRecord r, int i) => r.IsDBNull(i) ? (DateTime?)null : DateTime.SpecifyKind(r.GetDateTime(i), DateTimeKind.Utc).ToLocalTime();
 
         static List<T> Read<T>(IDbConnection connection, string sql, Func<IDataReader, T> map)

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Compares PlanSentry's job on Standard edition with the built-in FORCE_LAST_GOOD_PLAN on Developer edition.
+    Compares PlanCorrector's job on Standard edition with the built-in FORCE_LAST_GOOD_PLAN on Developer edition.
 
 .DESCRIPTION
     Every server gets the same calls at the same moments. Times are measured by the caller, not by either tool.
@@ -14,15 +14,15 @@
 
     Suite Versions:  2019, 2022 and 2025, a job every minute and 1-minute Query Store intervals. About 15 minutes.
     Suite Schedules: 2022, a job every 5 and every 15 minutes and 60-minute intervals. 40 to 100 minutes.
-    PlanSentry's own settings are the defaults in both. Start the servers with docker/compose-compare.yml.
-    Drops and recreates the databases PlanSentryNative and PlanSentryNativeTool, and the job PlanSentryNative.
+    PlanCorrector's own settings are the defaults in both. Start the servers with docker/compose-compare.yml.
+    Drops and recreates the databases PlanCorrectorNative and PlanCorrectorNativeTool, and the job PlanCorrectorNative.
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
     [ValidateSet('Versions', 'Schedules')] [string] $Suite = 'Versions',
     [string] $SqlLogin = 'sa',
-    [string] $SaPassword = $(if ($env:PLANSENTRY_SA_PASSWORD) { $env:PLANSENTRY_SA_PASSWORD } else { 'PlanSentry_Test_2026!' }),
+    [string] $SaPassword = $(if ($env:PLANCORRECTOR_SA_PASSWORD) { $env:PLANCORRECTOR_SA_PASSWORD } else { 'PlanCorrector_Test_2026!' }),
     [string] $OutputPath = (Join-Path $PSScriptRoot "compare-$($Suite.ToLower())"),
     # Seconds after the first plan turns bad. 0 = the suite's own value
     [int]    $ChangeAt = 0,
@@ -35,7 +35,7 @@ Import-Module dbatools
 Set-DbatoolsConfig -FullName sql.connection.trustcert -Value $true
 Set-DbatoolsConfig -FullName sql.connection.encrypt -Value $false
 $cred = [pscredential]::new($SqlLogin, (ConvertTo-SecureString $SaPassword -AsPlainText -Force))
-$db = 'PlanSentryNative'; $tool = 'PlanSentryNativeTool'
+$db = 'PlanCorrectorNative'; $tool = 'PlanCorrectorNativeTool'
 
 if ($Suite -eq 'Versions') {
     $servers = @(
@@ -69,7 +69,7 @@ $servers | ForEach-Object -ThrottleLimit 8 -Parallel {
     $db = $using:db; $tool = $using:tool; $i = "localhost,$($v.Port)"
     $s = Connect-DbaInstance -SqlInstance $i -SqlCredential $using:cred
     function Q([string] $Sql, [string] $Database = $db) { Invoke-DbaQuery -SqlInstance $s -Database $Database -Query $Sql -EnableException -QueryTimeout 600 }
-    Q "IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N'PlanSentryNative') EXEC msdb.dbo.sp_delete_job @job_name = N'PlanSentryNative';" master
+    Q "IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N'PlanCorrectorNative') EXEC msdb.dbo.sp_delete_job @job_name = N'PlanCorrectorNative';" master
     foreach ($d in $db, $tool) { Q "IF DB_ID(N'$d') IS NOT NULL BEGIN ALTER DATABASE [$d] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$d]; END;" master }
     Q "CREATE DATABASE [$db];" master
     Q "ALTER DATABASE [$db] SET RECOVERY SIMPLE; ALTER DATABASE [$db] SET QUERY_STORE = ON;
@@ -89,8 +89,8 @@ $servers | ForEach-Object -ThrottleLimit 8 -Parallel {
     }
     if ($v.Kind -eq 'native') { Q "ALTER DATABASE [$db] SET AUTOMATIC_TUNING (FORCE_LAST_GOOD_PLAN = ON);" }
     if ($v.Kind -eq 'job') {
-        & (Join-Path $using:PSScriptRoot '../Install-PlanSentry.ps1') -SqlInstance $i -SqlCredential $using:cred -ToolDatabase $tool -TargetDatabase $db -Mode enforce `
-            -CreateToolDatabase -JobName PlanSentryNative -ScheduleMinutes $v.Every *> $null
+        & (Join-Path $using:PSScriptRoot '../Install-PlanCorrector.ps1') -SqlInstance $i -SqlCredential $using:cred -ToolDatabase $tool -TargetDatabase $db -Mode enforce `
+            -CreateToolDatabase -JobName PlanCorrectorNative -ScheduleMinutes $v.Every *> $null
     }
     $tuning = (Q "SELECT actual_state_desc AS s FROM sys.database_automatic_tuning_options WHERE name = N'FORCE_LAST_GOOD_PLAN';").s
     Write-Host "  $($v.Name): $((Q "SELECT CONCAT(CONVERT(varchar(20), SERVERPROPERTY('ProductVersion')), ' ', CONVERT(varchar(40), SERVERPROPERTY('Edition'))) AS v").v), built-in correction $tuning"
@@ -206,7 +206,7 @@ $result | Export-Csv (Join-Path $OutputPath 'summary.csv')
 $result | Format-Table Server, Case, GoodMs, BadMs, FixedAfterS, SlowRuns, Timeouts, ForcedAt, ForcedBy, UnforcedAt, Plans, LastMs | Out-String -Width 220 | Write-Host
 foreach ($v in $servers | Where-Object Kind -eq 'job') {
     Write-Host $v.Name; $s = Connect-DbaInstance -SqlInstance "localhost,$($v.Port)" -SqlCredential $cred
-    Invoke-DbaQuery -SqlInstance $s -Database $db -Query "SELECT OBJECT_NAME(q.object_id) AS query, f.status, f.regressed_cpu_ms, f.better_cpu_ms, f.after_cpu_ms, f.after_runs, f.note FROM $tool.plansentry.finding f JOIN sys.query_store_query q ON q.query_id = f.query_id;
-        SELECT COUNT(*) AS runs, AVG(cpu_ms) AS avg_cpu_ms, MAX(cpu_ms) AS max_cpu_ms, SUM(CASE WHEN outcome <> 'ok' THEN 1 ELSE 0 END) AS not_ok FROM $tool.plansentry.run;" -As DataSet | ForEach-Object { $_.Tables | ForEach-Object { $_ | Format-Table -AutoSize | Out-String -Width 220 | Write-Host } }
+    Invoke-DbaQuery -SqlInstance $s -Database $db -Query "SELECT OBJECT_NAME(q.object_id) AS query, f.status, f.regressed_cpu_ms, f.better_cpu_ms, f.after_cpu_ms, f.after_runs, f.note FROM $tool.plancorrector.finding f JOIN sys.query_store_query q ON q.query_id = f.query_id;
+        SELECT COUNT(*) AS runs, AVG(cpu_ms) AS avg_cpu_ms, MAX(cpu_ms) AS max_cpu_ms, SUM(CASE WHEN outcome <> 'ok' THEN 1 ELSE 0 END) AS not_ok FROM $tool.plancorrector.run;" -As DataSet | ForEach-Object { $_.Tables | ForEach-Object { $_ | Format-Table -AutoSize | Out-String -Width 220 | Write-Host } }
 }
 if ($problems) { exit 1 }

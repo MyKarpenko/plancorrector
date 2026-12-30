@@ -1,15 +1,15 @@
-# Copy to plansentry.config.psd1, then:  ./Install-PlanSentry.ps1 -ConfigPath ./plansentry.config.psd1
+# Copy to plancorrector.config.psd1, then:  ./Install-PlanCorrector.ps1 -ConfigPath ./plancorrector.config.psd1
 # Command-line parameters win over this file.
 @{
     SqlInstance        = @('localhost')
-    ToolDatabase       = 'dbatools'      # holds the plansentry schema
+    ToolDatabase       = 'dbatools'      # holds the plancorrector schema
     CreateToolDatabase = $true           # create it when missing
     Mode               = 'observe'       # default for targets: off | observe | enforce
-    JobName            = 'PlanSentry'
+    JobName            = 'PlanCorrector'
     ScheduleMinutes    = 15
     JobOwner           = ''              # empty: the login that runs the installer
 
-    # Overrides for every target below. Names and defaults: plansentry.setting
+    # Overrides for every target below. Names and defaults: plancorrector.setting
     Settings           = @{
         # cpu_ratio     = 2
         # min_saving_ms = 10000

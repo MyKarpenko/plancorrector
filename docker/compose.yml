@@ -8,7 +8,7 @@
 #   docker compose -f docker/compose.yml up -d --wait
 #
 # Standard edition needs a license, even though the container starts without one: test use only.
-# The sa password is for local testing only. Override it with PLANSENTRY_SA_PASSWORD.
+# The sa password is for local testing only. Override it with PLANCORRECTOR_SA_PASSWORD.
 x-mssql: &mssql
   mem_limit: 2560m
   healthcheck:
@@ -23,42 +23,42 @@ x-env: &env
   ACCEPT_EULA: "Y"
   MSSQL_AGENT_ENABLED: "true"
   MSSQL_MEMORY_LIMIT_MB: "2048"
-  MSSQL_SA_PASSWORD: ${PLANSENTRY_SA_PASSWORD:-PlanSentry_Test_2026!}
+  MSSQL_SA_PASSWORD: ${PLANCORRECTOR_SA_PASSWORD:-PlanCorrector_Test_2026!}
 
 services:
   sql2019-std:
     <<: *mssql
     image: mcr.microsoft.com/mssql/server:2019-latest
-    container_name: plansentry-sql2019-std
+    container_name: plancorrector-sql2019-std
     environment: { <<: *env, MSSQL_PID: Standard }
     ports: ["14319:1433"]
   sql2019-dev:
     <<: *mssql
     image: mcr.microsoft.com/mssql/server:2019-latest
-    container_name: plansentry-sql2019-dev
+    container_name: plancorrector-sql2019-dev
     environment: { <<: *env, MSSQL_PID: Developer }
     ports: ["14329:1433"]
   sql2022-std:
     <<: *mssql
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: plansentry-sql2022-std
+    container_name: plancorrector-sql2022-std
     environment: { <<: *env, MSSQL_PID: Standard }
     ports: ["14322:1433"]
   sql2022-dev:
     <<: *mssql
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: plansentry-sql2022-dev
+    container_name: plancorrector-sql2022-dev
     environment: { <<: *env, MSSQL_PID: Developer }
     ports: ["14332:1433"]
   sql2025-std:
     <<: *mssql
     image: mcr.microsoft.com/mssql/server:2025-latest
-    container_name: plansentry-sql2025-std
+    container_name: plancorrector-sql2025-std
     environment: { <<: *env, MSSQL_PID: Standard }
     ports: ["14325:1433"]
   sql2025-dev:
     <<: *mssql
     image: mcr.microsoft.com/mssql/server:2025-latest
-    container_name: plansentry-sql2025-dev
+    container_name: plancorrector-sql2025-dev
     environment: { <<: *env, MSSQL_PID: Developer }
     ports: ["14335:1433"]

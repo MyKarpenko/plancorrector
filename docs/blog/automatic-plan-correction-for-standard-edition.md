@@ -19,14 +19,14 @@ Automatic Tuning is available only in the Enterprise and Developer editions of S
 ```
 
 Query Store and `sp_query_store_force_plan` do work on Standard. The missing part is the decision: which plan, when, and did it help?
-**PlanSentry** is that part: a few stored procedures, one Agent job, and a window in SSMS 22.
+**PlanCorrector** is that part: a few stored procedures, one Agent job, and a window in SSMS 22.
 
-This post breaks a query on purpose on six servers, and shows what PlanSentry and the built-in feature each do about it.
+This post breaks a query on purpose on six servers, and shows what PlanCorrector and the built-in feature each do about it.
 
-**In short:** on all six, PlanSentry found the regression, forced the better plan, and confirmed that CPU per run fell by 50 to 60%.
+**In short:** on all six, PlanCorrector found the regression, forced the better plan, and confirmed that CPU per run fell by 50 to 60%.
 When I tricked it into forcing a wrong plan, it noticed and undid that.
 The built-in feature was refused on every Standard server. On every Developer server it worked, and it was much faster: it fixed a slow query
-in seconds, where the PlanSentry job needed minutes.
+in seconds, where the PlanCorrector job needed minutes.
 
 ## The setup
 
@@ -40,8 +40,8 @@ Six containers on one PC, each limited to 2.5 GB of memory. Developer edition ha
 
 Each server gets the same two databases, with the same table, data and workload:
 
-- `PlanSentryTest`, watched by PlanSentry
-- `AutoTuneTest`, with `FORCE_LAST_GOOD_PLAN = ON` where the edition allows it, and no PlanSentry
+- `PlanCorrectorTest`, watched by PlanCorrector
+- `AutoTuneTest`, with `FORCE_LAST_GOOD_PLAN = ON` where the edition allows it, and no PlanCorrector
 
 Query Store uses one-minute intervals, so that a test takes minutes rather than hours.
 
@@ -86,7 +86,7 @@ mean     = sum(n * mean) / sum(n)
 variance = sum(n * (stdev² + mean²)) / sum(n) - mean²
 ```
 
-PlanSentry takes the plan each query used last and the cheapest reliable alternative, both over the last three days, and asks:
+PlanCorrector takes the plan each query used last and the cheapest reliable alternative, both over the last three days, and asks:
 
 | Question | Default | In this test |
 |---|---|---|
@@ -131,7 +131,7 @@ After 100 more runs on each server:
 | 2025 Standard | 389.8 ms | 195.7 ms | -50% | confirmed | 534 ms |
 | 2025 Developer | 493.4 ms | 196.0 ms | -60% | confirmed | 460 ms |
 
-The last column is PlanSentry's own cost: about as much CPU as one or two runs of the broken query. The test databases are tiny, though. The cost on
+The last column is PlanCorrector's own cost: about as much CPU as one or two runs of the broken query. The test databases are tiny, though. The cost on
 a larger Query Store is measured below.
 
 ## Step 4: try to make it do something stupid
@@ -141,8 +141,8 @@ Finding an obvious regression is not hard. Leaving everything else alone matters
 - **A force that fails its check is undone.** The test sets an impossible target (1% of the CPU). The force is removed, and the note says why:
   `CPU after the force is 139.20 ms per run, was 339.97 ms`.
 - **It doesn't flip back and forth.** When the regression returns, the query is left alone during the cooldown, a week by default.
-- **People win.** The test forces the *bad* plan by hand. PlanSentry doesn't touch it.
-- **It takes no for an answer.** When someone undoes a PlanSentry force by hand, it is marked `released` and not repeated during the
+- **People win.** The test forces the *bad* plan by hand. PlanCorrector doesn't touch it.
+- **It takes no for an answer.** When someone undoes a PlanCorrector force by hand, it is marked `released` and not repeated during the
   cooldown.
 - **It leaves cleanly.** Uninstalling removes the schema, the job and the forced plan.
 
@@ -151,12 +151,12 @@ That is 22 checks per server, 132 in all, and all of them passed.
 ## Step 5: make it force the wrong plan
 
 The biggest risk is not a missed regression but a wrong force. A plan can look cheap only because it ran with easy parameter values. So this
-test sets a trap, now with PlanSentry's default settings:
+test sets a trap, now with PlanCorrector's default settings:
 
 1. The seek runs 100 times for `k = 2`, with 50 rows. It costs about 0.2 ms.
 2. The scan runs 150 times for `k = 1`, with 100,000 rows. It costs 100 to 140 ms, and is the right plan.
 
-To Query Store this looks like a regression by a factor of hundreds. PlanSentry falls for it, on every server, and forces the seek. For `k = 1`
+To Query Store this looks like a regression by a factor of hundreds. PlanCorrector falls for it, on every server, and forces the seek. For `k = 1`
 that is the worst plan there is:
 
 | Server | Good plan | Wrong plan looked like | Wrong plan really costs | Extra CPU until undone |
@@ -182,7 +182,7 @@ third of that.
 
 ## How often should the job run?
 
-This part uses the defaults for everything: PlanSentry's settings, a job every 15 minutes, and Query Store's 60-minute intervals. Four queries
+This part uses the defaults for everything: PlanCorrector's settings, a job every 15 minutes, and Query Store's 60-minute intervals. Four queries
 got a bad plan at the same moment on 2022 Standard, and kept running at different rates.
 
 | Query runs | Regressed | Good plan | Plan forced after | Force confirmed after | CPU per run then |
@@ -196,10 +196,10 @@ got a bad plan at the same moment on 2022 Standard, and kept running at differen
   so this is close to the worst case. On average, that wait is about half the interval.
 - **The query that runs once per minute** waited for evidence, not for the job. By default, the better plan must have saved 10 seconds of CPU in the recent
   window. After 44 runs that was just short, so the job forced the plan 15 minutes later.
-- **The rare query** will not be fixed with the default settings. Its saving in the recent window stays below 10 seconds of CPU, so PlanSentry considers it not worth a
+- **The rare query** will not be fixed with the default settings. Its saving in the recent window stays below 10 seconds of CPU, so PlanCorrector considers it not worth a
   forced plan. Lower `min_saving_ms` and `min_runs` if you disagree.
 - **Confirming took longer** because the good plan had already run in the same Query Store interval, before the force. Those runs can't be told apart from the new
-  ones, so PlanSentry waits for the next interval, here the next hour. The query is on the good plan the whole time. With 15-minute intervals, this wait is
+  ones, so PlanCorrector waits for the next interval, here the next hour. The query is on the good plan the whole time. With 15-minute intervals, this wait is
   shorter.
 
 **15 minutes suits most servers.** Use 5 minutes where a few minutes of a bad plan really hurt, and consider `max_new_forces = 1` there, so that less
@@ -228,12 +228,12 @@ The same workload ran in `AutoTuneTest`:
 | 2019, 2022, 2025 Standard | refused, stays `OFF` | no recommendation, nothing forced |
 | 2019, 2022, 2025 Developer | `ON` | good plan forced, state `Verifying` |
 
-Where it is available, it is **faster**. It had already forced the plan when PlanSentry made its first check. It lives in the engine and
+Where it is available, it is **faster**. It had already forced the plan when PlanCorrector made its first check. It lives in the engine and
 doesn't wait for a schedule. How much faster, and does it make the same decisions? That needed a second test.
 
 ## Side by side: the built-in feature against the job
 
-The same callers ran against both: the built-in feature on Developer, and the PlanSentry job on Standard. Queries were called up to ten times per second, and I measured
+The same callers ran against both: the built-in feature on Developer, and the PlanCorrector job on Standard. Queries were called up to ten times per second, and I measured
 the time that the caller waited. There were two rounds:
 
 - **Fast:** 2019, 2022 and 2025, with the job every minute and 1-minute Query Store intervals.
@@ -251,7 +251,7 @@ A 2022 Standard server without any correction ran next to them.
 | Job every 5 minutes | 4.0 min | 5.9 min |
 | Job every 15 minutes | 28.3 min | 40.6 min |
 
-The built-in feature wins clearly. The result for 15 minutes looks worse than the schedule alone explains, and there is a reason: PlanSentry
+The built-in feature wins clearly. The result for 15 minutes looks worse than the schedule alone explains, and there is a reason: PlanCorrector
 forces at most three plans per run, and here eleven queries went bad within 13 minutes. The job had *found* each of these eight problems after
 14.2 minutes at most. The rest was waiting for a turn. If many plans can go bad together on your server, for example after a statistics
 update, raise `max_new_forces` or run the job more often.
@@ -280,39 +280,39 @@ This is the case to worry about. The plan was forced correctly, and then the cal
 Until the force was undone, calls took about 0.6 seconds. On the server **without** correction, they took about 0.07 seconds. So for about half an hour or more,
 both tools made this query about nine times slower than doing nothing.
 
-In the fast round, PlanSentry undid the force within 80 seconds, and the built-in feature had not done so after 7 minutes. With realistic settings it was the other
-way round. PlanSentry has to wait for the next Query Store interval, so with 60-minute intervals it can take an hour or more. If your parameter values change a lot,
+In the fast round, PlanCorrector undid the force within 80 seconds, and the built-in feature had not done so after 7 minutes. With realistic settings it was the other
+way round. PlanCorrector has to wait for the next Query Store interval, so with 60-minute intervals it can take an hour or more. If your parameter values change a lot,
 use 15-minute intervals.
 
 ### The comparison found a bug
 
-In the first fast round, PlanSentry undid one of its 24 forces although it was correct. SQL Server had kept running the old plan from its cache after the
-force. PlanSentry measured that plan, and concluded that forcing had not helped.
+In the first fast round, PlanCorrector undid one of its 24 forces although it was correct. SQL Server had kept running the old plan from its cache after the
+force. PlanCorrector measured that plan, and concluded that forcing had not helped.
 
-Under load I could reproduce the cause in 3 of 378 forces. PlanSentry now removes the query's old plans from the cache right after forcing, and no longer counts their
+Under load I could reproduce the cause in 3 of 378 forces. PlanCorrector now removes the query's old plans from the cache right after forcing, and no longer counts their
 runs. With the old plans removed, it happened in 0 of 372 forces. I then repeated the fast round, and all numbers in this comparison are from the fixed version. Steps 1 to 5,
 the timing and the check costs were measured before the fix. If you force plans by hand, check that the
 forced plan is really the one that runs.
 
 ### Which one to use
 
-On Enterprise, start with the built-in feature. PlanSentry in `observe` mode can run next to it for a permanent record, since the built-in
+On Enterprise, start with the built-in feature. PlanCorrector in `observe` mode can run next to it for a permanent record, since the built-in
 recommendations are lost at restart. On Standard there is no built-in option, and this fills the gap.
 
 ## What it looks like in SSMS 22
 
-To install the extension, close SSMS, download `PlanSentry.Ssms.vsix` from the
-[latest release](https://github.com/MyKarpenko/plansentry/releases/latest) or the
-[SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanSentry.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83), and double-click it.
-The [server part](https://github.com/MyKarpenko/plansentry#install) is needed too: without it, the window has nothing to show. To build the
+To install the extension, close SSMS, download `PlanCorrector.Ssms.vsix` from the
+[latest release](https://github.com/MyKarpenko/plancorrector/releases/latest) or the
+[SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanCorrector.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83), and double-click it.
+The [server part](https://github.com/MyKarpenko/plancorrector#install) is needed too: without it, the window has nothing to show. To build the
 extension from source instead, run `./ssms/build.ps1 -Install`, which needs Visual Studio 2022 or its Build Tools.
 
-It adds **Tools > PlanSentry Forced Plans**. It reads the server selected in Object Explorer. These screenshots come from a separate
+It adds **Tools > PlanCorrector Forced Plans**. It reads the server selected in Object Explorer. These screenshots come from a separate
 demo on the 2022 Standard container, with the same workload and 80 runs after the force, so its numbers differ slightly from the tables.
 
-![Forced plans in SSMS 22, with the regressed plan's CPU shown on the chart](../images/ssms-window.jpg)
+![Forced plans, with the CPU of both plans on the chart](../images/ssms-window.jpg)
 
-The row tells the whole story: plan 14 was replaced by plan 13, and CPU per run went from 336.3 to 123.5 ms, or -63%. The chart shows each plan
+The row tells the whole story: plan 14 was replaced by plan 13, and CPU per run went from 348.0 to 121.0 ms, or -65%. The chart shows each plan
 over time. Orange is the regressed plan, blue the better one, which is also the one that runs after the force. The two buttons open the plans
 shown in step 1.
 
@@ -325,24 +325,24 @@ because nobody forced the plan there:
 
 ![The list of runs](../images/runs.jpg)
 
-On a server without PlanSentry, there is only a link to the instructions:
+On a server without PlanCorrector, there is only a link to the instructions:
 
-![The page for a server without PlanSentry](../images/not-installed.jpg)
+![The page for a server without PlanCorrector](../images/not-installed.jpg)
 
 The window only reads. Microsoft doesn't officially support third-party extensions in SSMS 22, so treat it as a convenience: everything it
-shows is also in `plansentry.finding` and `plansentry.run`.
+shows is also in `plancorrector.finding` and `plancorrector.run`.
 
 ## What this test does not prove
 
 - The comparison used small queries with clear regressions, on one PC, and each result comes from a single run. Trust the pattern more than the exact seconds.
-- PlanSentry only compares CPU. A plan that is worse because it reads more or asks for too much memory is not found unless it also uses more CPU.
+- PlanCorrector only compares CPU. A plan that is worse because it reads more or asks for too much memory is not found unless it also uses more CPU.
 - One query with one clear regression is an easy case. Real workloads are noisier, which is why the first week should be in `observe`.
 - The cost was measured with up to 200,000 runtime rows, and with no regressions to handle. A very busy server can hold more. Look at `cpu_ms` in
-  `plansentry.run` during the first week.
-- PlanSentry can only go back to a plan that Query Store has seen: at least 30 good runs in the last three days.
+  `plancorrector.run` during the first week.
+- PlanCorrector can only go back to a plan that Query Store has seen: at least 30 good runs in the last three days.
 - A query that slows down gradually because its data grows is found late or not at all. That is on purpose: it is often not the plan's fault.
 - It is only as good as Query Store. When a server runs short of memory, Query Store can switch to `READ_ONLY` and miss runs. It happened to my small
-  containers while I was loading them hard. PlanSentry then skips its checks and logs `Query Store is READ_ONLY` in `plansentry.run`, but plans that
+  containers while I was loading them hard. PlanCorrector then skips its checks and logs `Query Store is READ_ONLY` in `plancorrector.run`, but plans that
   are already forced stay forced. Put an alert on that.
 
 ## Try it
@@ -350,10 +350,10 @@ shows is also in `plansentry.finding` and `plansentry.run`.
 Repeat the whole test. It needs Docker, PowerShell 7, dbatools and about 16 GB of memory:
 
 ```powershell
-git clone https://github.com/MyKarpenko/plansentry.git
-cd plansentry
-./tests/Invoke-PlanSentryTests.ps1 -KeepContainers    # steps 1 to 4
-./tests/Test-WrongForce.ps1                           # step 5
+git clone https://github.com/MyKarpenko/plancorrector.git
+cd plancorrector
+./tests/Invoke-PlanCorrectorTests.ps1 -KeepContainers    # steps 1 to 4
+./tests/Test-WrongForce.ps1                              # step 5
 ```
 
 The side-by-side comparison has its own containers. The fast round needs about 18 GB of memory for Docker:
@@ -366,7 +366,7 @@ docker compose -f docker/compose-compare.yml --profile versions up -d --wait
 Or install it on a server, recommendations only:
 
 ```powershell
-./Install-PlanSentry.ps1 -SqlInstance sql01 -TargetDatabase Sales -Mode observe -CreateToolDatabase
+./Install-PlanCorrector.ps1 -SqlInstance sql01 -TargetDatabase Sales -Mode observe -CreateToolDatabase
 ```
 
-Read `plansentry.finding` for a week. If you agree with it, switch to `enforce`. It is MIT licensed.
+Read `plancorrector.finding` for a week. If you agree with it, switch to `enforce`. It is MIT licensed.

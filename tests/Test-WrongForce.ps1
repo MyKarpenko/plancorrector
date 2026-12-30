@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Leads PlanSentry into forcing the wrong plan, with default settings, and checks that it undoes the damage.
+    Leads PlanCorrector into forcing the wrong plan, with default settings, and checks that it undoes the damage.
 
 .DESCRIPTION
     A plan can look cheap only because it ran with easy parameter values. Here a seek runs for a value with 50 rows, then a
@@ -9,14 +9,14 @@
     probe_a: the common value keeps running. The force must be undone at the first check with 30 runs.
     probe_b: only the rare value runs at first, so the force is confirmed. Then the common value returns: it must still be undone.
 
-    Drops and recreates the databases PlanSentryWrong and PlanSentryWrongTool. No Agent job: the checks are run by hand.
+    Drops and recreates the databases PlanCorrectorWrong and PlanCorrectorWrongTool. No Agent job: the checks are run by hand.
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
     [string[]] $SqlInstance = @('localhost,14319', 'localhost,14329', 'localhost,14322', 'localhost,14332', 'localhost,14325', 'localhost,14335'),
     [string]   $SqlLogin = 'sa',
-    [string]   $SaPassword = $(if ($env:PLANSENTRY_SA_PASSWORD) { $env:PLANSENTRY_SA_PASSWORD } else { 'PlanSentry_Test_2026!' }),
+    [string]   $SaPassword = $(if ($env:PLANCORRECTOR_SA_PASSWORD) { $env:PLANCORRECTOR_SA_PASSWORD } else { 'PlanCorrector_Test_2026!' }),
     [string]   $ReportPath = (Join-Path $PSScriptRoot 'last-run-wrong-force.csv')
 )
 $ErrorActionPreference = 'Stop'
@@ -24,7 +24,7 @@ Import-Module dbatools
 Set-DbatoolsConfig -FullName sql.connection.trustcert -Value $true
 Set-DbatoolsConfig -FullName sql.connection.encrypt -Value $false
 $cred = [pscredential]::new($SqlLogin, (ConvertTo-SecureString $SaPassword -AsPlainText -Force))
-$db = 'PlanSentryWrong'; $tool = 'PlanSentryWrongTool'
+$db = 'PlanCorrectorWrong'; $tool = 'PlanCorrectorWrongTool'
 
 foreach ($i in $SqlInstance) {
     $s = Connect-DbaInstance -SqlInstance $i -SqlCredential $cred
@@ -42,7 +42,7 @@ foreach ($i in $SqlInstance) {
         EXEC (N'CREATE PROCEDURE dbo.probe_a @k int AS SELECT COUNT(*) AS a, MAX(pad) FROM dbo.t WHERE k = @k;');
         EXEC (N'CREATE PROCEDURE dbo.probe_b @k int AS SELECT COUNT(*) AS b, MAX(pad) FROM dbo.t WHERE k = @k;');"
 }
-& (Join-Path $PSScriptRoot '../Install-PlanSentry.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $tool -TargetDatabase $db -Mode enforce -CreateToolDatabase -SkipJob
+& (Join-Path $PSScriptRoot '../Install-PlanCorrector.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $tool -TargetDatabase $db -Mode enforce -CreateToolDatabase -SkipJob
 
 $results = $SqlInstance | ForEach-Object -ThrottleLimit 6 -Parallel {
     $i = $_; $db = $using:db; $tool = $using:tool
@@ -57,9 +57,9 @@ $results = $SqlInstance | ForEach-Object -ThrottleLimit 6 -Parallel {
         $x.CommandText = "$(if ($Recompile) { "EXEC sp_recompile N'dbo.$Proc';" }) DECLARE @i int = 0; WHILE @i < $Times BEGIN EXEC dbo.$Proc @k = $K; SET @i += 1; END;"
         $null = $x.ExecuteNonQuery()
     }
-    function Check { $x = $c.CreateCommand(); $x.CommandTimeout = 300; $x.CommandText = "EXEC [$tool].plansentry.check_database @database_name = N'$db';"; $null = $x.ExecuteNonQuery() }
+    function Check { $x = $c.CreateCommand(); $x.CommandTimeout = 300; $x.CommandText = "EXEC [$tool].plancorrector.check_database @database_name = N'$db';"; $null = $x.ExecuteNonQuery() }
     function Finding([string] $Proc) {
-        (Q "SELECT TOP (1) f.* FROM [$tool].plansentry.finding AS f JOIN sys.query_store_query AS q ON q.query_id = f.query_id
+        (Q "SELECT TOP (1) f.* FROM [$tool].plancorrector.finding AS f JOIN sys.query_store_query AS q ON q.query_id = f.query_id
             WHERE q.object_id = OBJECT_ID(N'dbo.$Proc') ORDER BY f.finding_id DESC;")[0]
     }
     function LastPlan([string] $Proc) {
@@ -100,7 +100,7 @@ $results = $SqlInstance | ForEach-Object -ThrottleLimit 6 -Parallel {
     $out.PlanAfterUndo = $(if ($last -eq $a.better_plan) { 'still the wrong plan' } else { 'good plan' })
     Check
     Expect ((Finding probe_a).finding_id -eq $a.finding_id) 'it is not forced again'
-    $null = Q "EXEC [$tool].plansentry.set_setting @name = 'cooldown_hours', @value = 0;"
+    $null = Q "EXEC [$tool].plancorrector.set_setting @name = 'cooldown_hours', @value = 0;"
     Run probe_a 1 100 -Recompile
     Check
     Expect ((Finding probe_a).finding_id -eq $a.finding_id) 'even without a cooldown: its real cost is known by now'

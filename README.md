@@ -1,13 +1,13 @@
-# PlanSentry
+# PlanCorrector
 
 Finds plan regressions in SQL Server's Query Store and forces the better plan. Works on **every edition**, including
 Standard, where the built-in `AUTOMATIC_TUNING (FORCE_LAST_GOOD_PLAN = ON)` is refused.
 
-![The PlanSentry window in SSMS 22](docs/images/ssms-window.jpg)
+![The PlanCorrector window in SSMS 22](docs/images/ssms-window.jpg)
 
 How a check works:
 
-1. **Review.** Every plan PlanSentry forced earlier is measured again. If the query does not use clearly less CPU than
+1. **Review.** Every plan PlanCorrector forced earlier is measured again. If the query does not use clearly less CPU than
    it did with the regressed plan, if it starts failing, if forcing itself fails, or if the old plan keeps running anyway, the force is undone and the query is
    left alone for a week.
 2. **Find.** For each query that ran recently, the plan it used last is compared with its other plans of the last three
@@ -24,29 +24,29 @@ Tested on SQL Server 2019, 2022 and 2025, Standard and Developer editions. It ne
 You need [dbatools](https://dbatools.io) (`Install-Module dbatools`), and Query Store in `READ_WRITE` on each database.
 
 ```powershell
-git clone https://github.com/MyKarpenko/plansentry.git
-cd plansentry
+git clone https://github.com/MyKarpenko/plancorrector.git
+cd plancorrector
 
 # Record recommendations only
-./Install-PlanSentry.ps1 -SqlInstance sql01 -TargetDatabase Sales -Mode observe -CreateToolDatabase
+./Install-PlanCorrector.ps1 -SqlInstance sql01 -TargetDatabase Sales -Mode observe -CreateToolDatabase
 
 # Another tool database, two databases, force plans, stricter settings
-./Install-PlanSentry.ps1 -SqlInstance sql01 -ToolDatabase DBA -TargetDatabase Sales, Billing -Mode enforce `
+./Install-PlanCorrector.ps1 -SqlInstance sql01 -ToolDatabase DBA -TargetDatabase Sales, Billing -Mode enforce `
     -Settings @{ cpu_ratio = 3; max_new_forces = 1 }
 
-# From a file: see plansentry.config.example.psd1
-./Install-PlanSentry.ps1 -ConfigPath ./plansentry.config.psd1
+# From a file: see plancorrector.config.example.psd1
+./Install-PlanCorrector.ps1 -ConfigPath ./plancorrector.config.psd1
 ```
 
-Everything goes into the schema `plansentry` of one tool database (default `dbatools`), plus one Agent job. Running the
+Everything goes into the schema `plancorrector` of one tool database (default `dbatools`), plus one Agent job. Running the
 installer again upgrades the procedures and keeps your data and settings.
 
 Without PowerShell, use `sqlcmd` (or SSMS in SQLCMD mode):
 
 ```powershell
 sqlcmd -S sql01 -v ToolDatabase=dbatools -i sql/01_schema.sql -i sql/02_procedures.sql
-sqlcmd -S sql01 -d dbatools -Q "EXEC plansentry.set_target @database_name = N'Sales', @mode = 'observe';"
-sqlcmd -S sql01 -v ToolDatabase=dbatools JobName=PlanSentry ScheduleMinutes=15 JobOwner="" -i sql/03_job.sql
+sqlcmd -S sql01 -d dbatools -Q "EXEC plancorrector.set_target @database_name = N'Sales', @mode = 'observe';"
+sqlcmd -S sql01 -v ToolDatabase=dbatools JobName=PlanCorrector ScheduleMinutes=15 JobOwner="" -i sql/03_job.sql
 ```
 
 ## Use
@@ -54,13 +54,13 @@ sqlcmd -S sql01 -v ToolDatabase=dbatools JobName=PlanSentry ScheduleMinutes=15 J
 Start with `observe`, read the recommendations for a week, then switch to `enforce`:
 
 ```sql
-SELECT * FROM plansentry.finding ORDER BY last_seen_at DESC;    -- what it found and what became of it
-SELECT * FROM plansentry.run ORDER BY run_id DESC;              -- every check, with its own CPU cost
+SELECT * FROM plancorrector.finding ORDER BY last_seen_at DESC;    -- what it found and what became of it
+SELECT * FROM plancorrector.run ORDER BY run_id DESC;              -- every check, with its own CPU cost
 
-EXEC plansentry.set_target  @database_name = N'Sales', @mode = 'enforce';                          -- off | observe | enforce
-EXEC plansentry.set_setting @name = 'cpu_ratio', @value = 3;                                       -- every database
-EXEC plansentry.set_setting @name = 'cpu_ratio', @value = 4, @database_name = N'Sales';            -- one database
-EXEC plansentry.set_setting @name = 'cpu_ratio', @value = NULL, @database_name = N'Sales';         -- drop the override
+EXEC plancorrector.set_target  @database_name = N'Sales', @mode = 'enforce';                          -- off | observe | enforce
+EXEC plancorrector.set_setting @name = 'cpu_ratio', @value = 3;                                       -- every database
+EXEC plancorrector.set_setting @name = 'cpu_ratio', @value = 4, @database_name = N'Sales';            -- one database
+EXEC plancorrector.set_setting @name = 'cpu_ratio', @value = NULL, @database_name = N'Sales';         -- drop the override
 ```
 
 A finding's `status`:
@@ -101,14 +101,14 @@ Keep `recent_minutes` at or above both the job interval and the Query Store inte
 ## SSMS 22 window
 
 `ssms/` is an extension for SQL Server Management Studio 22. It shows the forced plans with their CPU before and after,
-a chart of each query's plans over time, recommendations, runs and targets. It only reads. If the server has no PlanSentry
+a chart of each query's plans over time, recommendations, runs and targets. It only reads. If the server has no PlanCorrector
 installation, it links here.
 
 **The window needs the server part too**: the scripts from [Install](#install), on every server you want to look at.
 
 1. Close SSMS.
-2. Download `PlanSentry.Ssms.vsix` from the [latest release](https://github.com/MyKarpenko/plansentry/releases/latest) or the
-   [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanSentry.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83).
+2. Download `PlanCorrector.Ssms.vsix` from the [latest release](https://github.com/MyKarpenko/plancorrector/releases/latest) or the
+   [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanCorrector.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83).
 3. Double-click it. It isn't code-signed.
 
 Or build it from source:
@@ -117,10 +117,10 @@ Or build it from source:
 ./ssms/build.ps1 -Install     # needs Visual Studio 2022 or its Build Tools. Close SSMS first
 ```
 
-Then select a server in Object Explorer and choose **Tools > PlanSentry Forced Plans**. The login needs `SELECT` on the schema
-`plansentry`, and `VIEW DATABASE STATE` in the target databases for query texts and the chart.
+Then select a server in Object Explorer and choose **Tools > PlanCorrector Forced Plans**. The login needs `SELECT` on the schema
+`plancorrector`, and `VIEW DATABASE STATE` in the target databases for query texts and the chart.
 
-The "Open plan" buttons save the plan in `%TEMP%\PlanSentry`. Plan files can contain query text and parameter values. Files older
+The "Open plan" buttons save the plan in `%TEMP%\PlanCorrector`. Plan files can contain query text and parameter values. Files older
 than a day are deleted the next time you open a plan. You can empty the folder yourself at any time.
 
 Microsoft does not officially support third-party extensions in SSMS 22, so an SSMS update may break it.
@@ -135,19 +135,19 @@ Microsoft does not officially support third-party extensions in SSMS 22, so an S
 ## Uninstall
 
 ```powershell
-./Uninstall-PlanSentry.ps1 -SqlInstance sql01 -ToolDatabase dbatools -UnforcePlans
+./Uninstall-PlanCorrector.ps1 -SqlInstance sql01 -ToolDatabase dbatools -UnforcePlans
 ```
 
 Without `-UnforcePlans`, the plans it forced stay forced.
 
 ## Test
 
-`./tests/Invoke-PlanSentryTests.ps1` runs 22 checks on each of six Docker containers. See [docs/TESTING.md](docs/TESTING.md),
+`./tests/Invoke-PlanCorrectorTests.ps1` runs 22 checks on each of six Docker containers. See [docs/TESTING.md](docs/TESTING.md),
 also for running it on your own test servers. Background and results: [the article](docs/blog/automatic-plan-correction-for-standard-edition.md).
 
 ## Support
 
-If PlanSentry saves you some CPU, you can [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
+If PlanCorrector saves you some CPU, you can [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
 
 Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. See [karpenkodba.com](https://karpenkodba.com) or [message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
 

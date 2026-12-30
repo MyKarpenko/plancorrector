@@ -1,5 +1,5 @@
 /*
-    PlanSentry - procedures.
+    PlanCorrector - procedures.
     SQLCMD variable: ToolDatabase.
     SPDX-License-Identifier: MIT
 */
@@ -8,44 +8,44 @@ GO
 SET ANSI_NULLS, QUOTED_IDENTIFIER ON;
 GO
 /* Adds a database, or changes its mode. */
-CREATE OR ALTER PROCEDURE plansentry.set_target
+CREATE OR ALTER PROCEDURE plancorrector.set_target
     @database_name sysname,
     @mode          varchar(10) = 'observe'
 AS
 BEGIN
     SET NOCOUNT ON;
-    UPDATE plansentry.target SET mode = @mode, changed_at = SYSUTCDATETIME() WHERE database_name = @database_name;
+    UPDATE plancorrector.target SET mode = @mode, changed_at = SYSUTCDATETIME() WHERE database_name = @database_name;
     IF @@ROWCOUNT = 0
-        INSERT plansentry.target (database_name, mode) VALUES (@database_name, @mode);
+        INSERT plancorrector.target (database_name, mode) VALUES (@database_name, @mode);
 END;
 GO
 /* Changes a setting for every database, or for one. A NULL value removes that database's override. */
-CREATE OR ALTER PROCEDURE plansentry.set_setting
+CREATE OR ALTER PROCEDURE plancorrector.set_setting
     @name          varchar(40),
     @value         decimal(18,4),
     @database_name sysname = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF NOT EXISTS (SELECT 1 FROM plansentry.setting WHERE name = @name)
+    IF NOT EXISTS (SELECT 1 FROM plancorrector.setting WHERE name = @name)
     BEGIN
-        DECLARE @message nvarchar(200) = CONCAT(N'Unknown setting ', @name, N'. See plansentry.setting.');
+        DECLARE @message nvarchar(200) = CONCAT(N'Unknown setting ', @name, N'. See plancorrector.setting.');
         THROW 50001, @message, 1;
     END;
 
     IF @database_name IS NULL
-        UPDATE plansentry.setting SET value = @value WHERE name = @name;
+        UPDATE plancorrector.setting SET value = @value WHERE name = @name;
     ELSE
     BEGIN
-        DELETE plansentry.setting_override WHERE database_name = @database_name AND name = @name;
+        DELETE plancorrector.setting_override WHERE database_name = @database_name AND name = @name;
         IF @value IS NOT NULL
-            INSERT plansentry.setting_override (database_name, name, value) VALUES (@database_name, @name, @value);
+            INSERT plancorrector.setting_override (database_name, name, value) VALUES (@database_name, @name, @value);
     END;
 END;
 GO
 /*  Removes one query's plans from the plan cache. Under load, SQL Server sometimes keeps running the cached plan after another
     one was forced. If this fails, for example without permission (ALTER SERVER STATE), @error says why. */
-CREATE OR ALTER PROCEDURE plansentry.evict_plans
+CREATE OR ALTER PROCEDURE plancorrector.evict_plans
     @database_name sysname,
     @query_id      bigint,
     @error         nvarchar(2048) = NULL OUTPUT
@@ -70,8 +70,8 @@ BEGIN
     END CATCH;
 END;
 GO
-/* Judges the plans PlanSentry has forced in one database, and undoes the ones that did not help. */
-CREATE OR ALTER PROCEDURE plansentry.review_forces
+/* Judges the plans PlanCorrector has forced in one database, and undoes the ones that did not help. */
+CREATE OR ALTER PROCEDURE plancorrector.review_forces
     @database_name sysname,
     @reverted      int OUTPUT
 AS
@@ -89,7 +89,7 @@ BEGIN
            @verify_runs    = MAX(CASE name WHEN 'verify_runs'        THEN value END),
            @max_cpu_pct    = MAX(CASE name WHEN 'verify_max_cpu_pct' THEN value END),
            @max_error_pct  = MAX(CASE name WHEN 'max_error_pct'      THEN value END)
-    FROM plansentry.effective_setting WHERE database_name = @database_name;
+    FROM plancorrector.effective_setting WHERE database_name = @database_name;
 
     /* A new force is judged on everything since the force. A confirmed one is judged again on recent runs. */
     CREATE TABLE #force
@@ -104,7 +104,7 @@ BEGIN
            CASE WHEN status = 'confirmed' AND DATEADD(MINUTE, -@recent_minutes, @now) > forced_at
                 THEN DATEADD(MINUTE, -@recent_minutes, @now) ELSE forced_at END,
            regressed_cpu_ms, evictions, evicted_at
-    FROM plansentry.finding
+    FROM plancorrector.finding
     WHERE database_name = @database_name AND status IN ('verifying', 'confirmed');
     IF @@ROWCOUNT = 0 RETURN;
 
@@ -141,7 +141,7 @@ BEGIN
 
     /* Unforced by someone else, or the plan was removed from Query Store: no longer ours. */
     UPDATE r SET status = 'released', closed_at = @now, note = N'No longer forced in Query Store'
-    FROM plansentry.finding AS r JOIN #force AS f ON f.finding_id = r.finding_id
+    FROM plancorrector.finding AS r JOIN #force AS f ON f.finding_id = r.finding_id
     WHERE ISNULL(f.still_forced, 0) = 0;
     DELETE #force WHERE ISNULL(still_forced, 0) = 0;
 
@@ -152,8 +152,8 @@ BEGIN
         WHERE not_used = 1 AND failure IS NULL AND evictions < @max_evictions ORDER BY finding_id;
         IF @@ROWCOUNT = 0 BREAK;
         DELETE #force WHERE finding_id = @finding_id;
-        EXEC plansentry.evict_plans @database_name = @database_name, @query_id = @query_id, @error = @error OUTPUT;
-        UPDATE plansentry.finding
+        EXEC plancorrector.evict_plans @database_name = @database_name, @query_id = @query_id, @error = @error OUTPUT;
+        UPDATE plancorrector.finding
         SET evictions += 1, evicted_at = SYSUTCDATETIME(),
             note = LEFT(CONCAT(N'The old plan was still running after the force. ',
                                CASE WHEN @error IS NULL THEN N'It was removed from the plan cache'
@@ -164,7 +164,7 @@ BEGIN
     UPDATE #force SET verdict = CASE
         WHEN failure IS NOT NULL THEN CONCAT(N'Forcing fails: ', failure)
         WHEN not_used = 1 THEN LEFT(CONCAT(N'Gave up after ', evictions, N' attempts. ',
-            (SELECT r.note FROM plansentry.finding AS r WHERE r.finding_id = #force.finding_id)), 400)
+            (SELECT r.note FROM plancorrector.finding AS r WHERE r.finding_id = #force.finding_id)), 400)
         WHEN runs >= @verify_runs AND failed_runs * 100.0 / runs > @max_error_pct
             THEN CONCAT(failed_runs, N' of ', runs, N' runs failed after the force')
         WHEN runs >= @verify_runs AND cpu_ms > regressed_cpu_ms * @max_cpu_pct / 100
@@ -174,7 +174,7 @@ BEGIN
     UPDATE r SET after_runs = f.runs, after_cpu_ms = f.cpu_ms,
                  status = CASE WHEN f.verdict IS NULL AND f.runs >= @verify_runs THEN 'confirmed' ELSE r.status END,
                  evictions = CASE WHEN f.verdict IS NULL AND f.runs >= @verify_runs THEN 0 ELSE r.evictions END
-    FROM plansentry.finding AS r JOIN #force AS f ON f.finding_id = r.finding_id
+    FROM plancorrector.finding AS r JOIN #force AS f ON f.finding_id = r.finding_id
     WHERE f.runs IS NOT NULL;
 
     WHILE 1 = 1
@@ -185,14 +185,14 @@ BEGIN
         DELETE #force WHERE finding_id = @finding_id;
 
         EXEC @unforce @query_id = @query_id, @plan_id = @plan_id;
-        UPDATE plansentry.finding SET status = 'reverted', closed_at = SYSUTCDATETIME(), note = @verdict
+        UPDATE plancorrector.finding SET status = 'reverted', closed_at = SYSUTCDATETIME(), note = @verdict
         WHERE finding_id = @finding_id;
         SET @reverted += 1;
     END;
 END;
 GO
 /* Finds queries whose current plan costs more CPU than another plan of theirs; in enforce mode, forces that plan. */
-CREATE OR ALTER PROCEDURE plansentry.find_regressions
+CREATE OR ALTER PROCEDURE plancorrector.find_regressions
     @database_name sysname,
     @mode          varchar(10),
     @regressions   int OUTPUT,
@@ -218,7 +218,7 @@ BEGIN
            @max_new        = MAX(CASE name WHEN 'max_new_forces'    THEN value END),
            @max_active     = MAX(CASE name WHEN 'max_active_forces' THEN value END),
            @cooldown_hours = MAX(CASE name WHEN 'cooldown_hours'    THEN value END)
-    FROM plansentry.effective_setting WHERE database_name = @database_name;
+    FROM plancorrector.effective_setting WHERE database_name = @database_name;
 
     DECLARE @recent_start datetime2(3) = DATEADD(MINUTE, -@recent_minutes, @now),
             @lookback_start datetime2(3) = DATEADD(HOUR, -@lookback_hours, @now);
@@ -297,7 +297,7 @@ BEGIN
       AND c.cpu_us > b.ok_cpu_us * @cpu_ratio
       AND t.t_score >= @min_t
       AND u.recent_runs * (c.cpu_us - b.ok_cpu_us) / 1000 >= @min_saving_ms
-      AND NOT EXISTS (SELECT 1 FROM plansentry.finding AS f
+      AND NOT EXISTS (SELECT 1 FROM plancorrector.finding AS f
                       WHERE f.database_name = @database_name AND f.query_id = c.query_id
                         AND f.status IN ('reverted', 'released', 'failed')
                         AND f.closed_at > DATEADD(HOUR, -@cooldown_hours, @now));
@@ -308,20 +308,20 @@ BEGIN
                  regressed_runs = r.regressed_runs, regressed_cpu_ms = r.regressed_cpu_ms,
                  better_runs = r.better_runs, better_cpu_ms = r.better_cpu_ms,
                  t_score = r.t_score, saving_ms = r.saving_ms, last_seen_at = @now
-    FROM plansentry.finding AS f JOIN #regression AS r ON r.query_id = f.query_id
+    FROM plancorrector.finding AS f JOIN #regression AS r ON r.query_id = f.query_id
     WHERE f.database_name = @database_name AND f.status = 'recommended';
 
-    INSERT plansentry.finding (database_name, query_id, regressed_plan, better_plan, status, regressed_runs, regressed_cpu_ms,
+    INSERT plancorrector.finding (database_name, query_id, regressed_plan, better_plan, status, regressed_runs, regressed_cpu_ms,
                                better_runs, better_cpu_ms, t_score, saving_ms)
     SELECT @database_name, r.query_id, r.regressed_plan, r.better_plan, 'recommended', r.regressed_runs, r.regressed_cpu_ms,
            r.better_runs, r.better_cpu_ms, r.t_score, r.saving_ms
     FROM #regression AS r
-    WHERE NOT EXISTS (SELECT 1 FROM plansentry.finding AS f WHERE f.database_name = @database_name
+    WHERE NOT EXISTS (SELECT 1 FROM plancorrector.finding AS f WHERE f.database_name = @database_name
                         AND f.query_id = r.query_id AND f.status IN ('recommended', 'verifying', 'confirmed'));
 
     IF @mode <> 'enforce' RETURN;
 
-    DECLARE @room int = @max_active - (SELECT COUNT(*) FROM plansentry.finding
+    DECLARE @room int = @max_active - (SELECT COUNT(*) FROM plancorrector.finding
                                        WHERE database_name = @database_name AND status IN ('verifying', 'confirmed')),
             @query_id bigint, @plan_id bigint;
     IF @room > @max_new SET @room = @max_new;
@@ -334,36 +334,36 @@ BEGIN
         SET @room -= 1;
 
         /* Recorded first: a plan must never be forced without a row that says so. */
-        UPDATE plansentry.finding SET status = 'verifying', forced_at = SYSUTCDATETIME()
+        UPDATE plancorrector.finding SET status = 'verifying', forced_at = SYSUTCDATETIME()
         WHERE database_name = @database_name AND query_id = @query_id AND status = 'recommended';
         BEGIN TRY
             EXEC @force @query_id = @query_id, @plan_id = @plan_id;
             SET @forced += 1;
-            EXEC plansentry.evict_plans @database_name = @database_name, @query_id = @query_id;
+            EXEC plancorrector.evict_plans @database_name = @database_name, @query_id = @query_id;
         END TRY
         BEGIN CATCH
-            UPDATE plansentry.finding SET status = 'failed', closed_at = SYSUTCDATETIME(), note = ERROR_MESSAGE()
+            UPDATE plancorrector.finding SET status = 'failed', closed_at = SYSUTCDATETIME(), note = ERROR_MESSAGE()
             WHERE database_name = @database_name AND query_id = @query_id AND status = 'verifying';
         END CATCH;
     END;
 END;
 GO
 /* One full check of one database. */
-CREATE OR ALTER PROCEDURE plansentry.check_database
+CREATE OR ALTER PROCEDURE plancorrector.check_database
     @database_name sysname
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @mode varchar(10) = (SELECT mode FROM plansentry.target WHERE database_name = @database_name);
-    IF @mode IS NULL THROW 50002, N'Not a PlanSentry target. Add it with plansentry.set_target.', 1;
+    DECLARE @mode varchar(10) = (SELECT mode FROM plancorrector.target WHERE database_name = @database_name);
+    IF @mode IS NULL THROW 50002, N'Not a PlanCorrector target. Add it with plancorrector.set_target.', 1;
     IF @mode = 'off' RETURN;
 
-    DECLARE @lock nvarchar(255) = CONCAT(N'plansentry:', DB_ID(@database_name)), @lock_result int,
+    DECLARE @lock nvarchar(255) = CONCAT(N'plancorrector:', DB_ID(@database_name)), @lock_result int,
             @run_id bigint, @skip nvarchar(400), @regressions int = 0, @forced int = 0, @reverted int = 0,
             @cpu_before int = (SELECT cpu_time FROM sys.dm_exec_requests WHERE session_id = @@SPID);
 
-    INSERT plansentry.run (database_name, mode) VALUES (@database_name, @mode);
+    INSERT plancorrector.run (database_name, mode) VALUES (@database_name, @mode);
     SET @run_id = SCOPE_IDENTITY();
 
     EXEC @lock_result = sys.sp_getapplock @Resource = @lock, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;
@@ -385,18 +385,18 @@ BEGIN
 
         IF @skip IS NULL
         BEGIN
-            EXEC plansentry.review_forces @database_name = @database_name, @reverted = @reverted OUTPUT;
-            EXEC plansentry.find_regressions @database_name = @database_name, @mode = @mode,
+            EXEC plancorrector.review_forces @database_name = @database_name, @reverted = @reverted OUTPUT;
+            EXEC plancorrector.find_regressions @database_name = @database_name, @mode = @mode,
                  @regressions = @regressions OUTPUT, @forced = @forced OUTPUT;
 
-            DECLARE @keep_from datetime2(3) = DATEADD(DAY, -(SELECT CONVERT(int, value) FROM plansentry.effective_setting
+            DECLARE @keep_from datetime2(3) = DATEADD(DAY, -(SELECT CONVERT(int, value) FROM plancorrector.effective_setting
                 WHERE database_name = @database_name AND name = 'retention_days'), SYSUTCDATETIME());
-            DELETE plansentry.run WHERE database_name = @database_name AND started_at < @keep_from;
-            DELETE plansentry.finding WHERE database_name = @database_name AND last_seen_at < @keep_from
+            DELETE plancorrector.run WHERE database_name = @database_name AND started_at < @keep_from;
+            DELETE plancorrector.finding WHERE database_name = @database_name AND last_seen_at < @keep_from
                 AND (closed_at < @keep_from OR status = 'recommended');
         END;
 
-        UPDATE plansentry.run
+        UPDATE plancorrector.run
         SET finished_at = SYSUTCDATETIME(), outcome = CASE WHEN @skip IS NULL THEN 'ok' ELSE 'skipped' END, message = @skip,
             regressions = @regressions, forced = @forced, reverted = @reverted,
             cpu_ms = (SELECT cpu_time FROM sys.dm_exec_requests WHERE session_id = @@SPID) - @cpu_before
@@ -406,7 +406,7 @@ BEGIN
     BEGIN CATCH
         IF @@TRANCOUNT > 0 ROLLBACK;
         IF @lock_result >= 0 EXEC sys.sp_releaseapplock @Resource = @lock, @LockOwner = 'Session';
-        UPDATE plansentry.run
+        UPDATE plancorrector.run
         SET finished_at = SYSUTCDATETIME(), outcome = 'error', message = ERROR_MESSAGE(),
             regressions = @regressions, forced = @forced, reverted = @reverted
         WHERE run_id = @run_id;
@@ -415,18 +415,18 @@ BEGIN
 END;
 GO
 /* Checks every target. One failing database does not stop the others. This is what the Agent job runs. */
-CREATE OR ALTER PROCEDURE plansentry.run_all
+CREATE OR ALTER PROCEDURE plancorrector.run_all
 AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @database_name sysname = N'', @failed nvarchar(2000) = N'';
     WHILE 1 = 1
     BEGIN
-        SELECT TOP (1) @database_name = database_name FROM plansentry.target
+        SELECT TOP (1) @database_name = database_name FROM plancorrector.target
         WHERE database_name > @database_name AND mode <> 'off' ORDER BY database_name;
         IF @@ROWCOUNT = 0 BREAK;
         BEGIN TRY
-            EXEC plansentry.check_database @database_name = @database_name;
+            EXEC plancorrector.check_database @database_name = @database_name;
         END TRY
         BEGIN CATCH
             SET @failed = CONCAT(@failed, QUOTENAME(@database_name), N': ', LEFT(ERROR_MESSAGE(), 300), N' ');

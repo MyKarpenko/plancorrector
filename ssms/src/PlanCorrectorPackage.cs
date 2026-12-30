@@ -9,14 +9,14 @@ using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
 using Task = System.Threading.Tasks.Task;
 
-namespace PlanSentry.Ssms
+namespace PlanCorrector.Ssms
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [InstalledProductRegistration("PlanSentry for SSMS", "Forced plans and their effect, from Query Store.", "0.1.0")]
+    [InstalledProductRegistration("PlanCorrector for SSMS", "Forced plans and their effect, from Query Store.", "0.1.0")]
     [ProvideMenuResource("Menus.ctmenu", 1)]
-    [ProvideToolWindow(typeof(PlanSentryWindow), Style = VsDockStyle.MDI)]
+    [ProvideToolWindow(typeof(PlanCorrectorWindow), Style = VsDockStyle.MDI)]
     [Guid("c1f7a9e4-3d58-4b26-9e71-6a0d8b52f3c7")]
-    public sealed class PlanSentryPackage : AsyncPackage
+    public sealed class PlanCorrectorPackage : AsyncPackage
     {
         static readonly Guid CommandSet = new Guid("72e4b0d9-5a13-4c8f-b6e2-1f9c3d7a8046");
 
@@ -24,27 +24,27 @@ namespace PlanSentry.Ssms
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync(token);
             if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService menu)
-                menu.AddCommand(new MenuCommand((s, e) => JoinableTaskFactory.RunAsync(ShowAsync).FileAndForget("PlanSentry/Show"),
+                menu.AddCommand(new MenuCommand((s, e) => JoinableTaskFactory.RunAsync(ShowAsync).FileAndForget("PlanCorrector/Show"),
                     new CommandID(CommandSet, 0x0100)));
         }
 
         async Task ShowAsync()
         {
             // Always shown for the server selected in Object Explorer at this moment.
-            var window = (PlanSentryWindow)await ShowToolWindowAsync(typeof(PlanSentryWindow), 0, true, DisposalToken);
+            var window = (PlanCorrectorWindow)await ShowToolWindowAsync(typeof(PlanCorrectorWindow), 0, true, DisposalToken);
             await window.View.ReloadAsync();
         }
     }
 
     [Guid("0a9d3e76-b2c5-4f18-8d47-e5613f9b7c20")]
-    public sealed class PlanSentryWindow : ToolWindowPane
+    public sealed class PlanCorrectorWindow : ToolWindowPane
     {
-        internal PlanSentryView View { get; }
+        internal PlanCorrectorView View { get; }
 
-        public PlanSentryWindow() : base(null)
+        public PlanCorrectorWindow() : base(null)
         {
-            Caption = "PlanSentry";
-            Content = View = new PlanSentryView { SelectServer = SelectedServer, OpenFile = path => VsShellUtilities.OpenDocument(this, path) };
+            Caption = "PlanCorrector";
+            Content = View = new PlanCorrectorView { SelectServer = SelectedServer, OpenFile = path => VsShellUtilities.OpenDocument(this, path) };
             ApplyTheme(null);
             VSColorTheme.ThemeChanged += ApplyTheme;
         }

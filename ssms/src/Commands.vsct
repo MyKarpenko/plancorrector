@@ -12,7 +12,7 @@
         <Parent guid="guidCommands" id="ToolsGroup" />
         <Icon guid="ImageCatalogGuid" id="Performance" />
         <CommandFlag>IconIsMoniker</CommandFlag>
-        <Strings><ButtonText>PlanSentry Forced Plans</ButtonText></Strings>
+        <Strings><ButtonText>PlanCorrector Forced Plans</ButtonText></Strings>
       </Button>
     </Buttons>
   </Commands>

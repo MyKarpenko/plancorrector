@@ -2,7 +2,7 @@
 #   docker compose -f docker/compose-compare.yml --profile versions up -d --wait     # 2019, 2022, 2025: job against native
 #   docker compose -f docker/compose-compare.yml --profile schedules up -d --wait    # 2022: job every 5 and 15 minutes against native
 # Standard edition needs a license, even though the container starts without one: test use only.
-name: plansentry-compare
+name: plancorrector-compare
 
 x-mssql: &mssql
   mem_limit: 2560m
@@ -18,7 +18,7 @@ x-env: &env
   ACCEPT_EULA: "Y"
   MSSQL_AGENT_ENABLED: "true"
   MSSQL_MEMORY_LIMIT_MB: "2048"
-  MSSQL_SA_PASSWORD: ${PLANSENTRY_SA_PASSWORD:-PlanSentry_Test_2026!}
+  MSSQL_SA_PASSWORD: ${PLANCORRECTOR_SA_PASSWORD:-PlanCorrector_Test_2026!}
 
 services:
   job2019:    { <<: *mssql, image: "mcr.microsoft.com/mssql/server:2019-latest", profiles: [versions],  environment: { <<: *env, MSSQL_PID: Standard },  ports: ["14401:1433"] }

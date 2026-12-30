@@ -1,23 +1,23 @@
 <#
 .SYNOPSIS
-    End-to-end test of PlanSentry against SQL Server 2019, 2022 and 2025, Standard and Developer editions, in Docker.
+    End-to-end test of PlanCorrector against SQL Server 2019, 2022 and 2025, Standard and Developer editions, in Docker.
 
 .DESCRIPTION
     1. Starts docker/compose.yml (unless -SkipDocker): six instances.
-    2. Installs PlanSentry twice (idempotency) into a tool database of its own, for a test user database.
+    2. Installs PlanCorrector twice (idempotency) into a tool database of its own, for a test user database.
     3. Builds a real plan regression in Query Store with parameter sniffing, using 1-minute intervals.
     4. Observe records a recommendation; enforce forces the better plan; a later run confirms it.
        The same regression also runs in a second database with built-in automatic tuning
-       (FORCE_LAST_GOOD_PLAN) and no PlanSentry, to compare what each one does.
+       (FORCE_LAST_GOOD_PLAN) and no PlanCorrector, to compare what each one does.
     5. Undoes a force that fails its check, respects the cooldown, and leaves a plan forced by hand alone.
     6. Runs the Agent job, then uninstalls with -UnforcePlans and checks everything is gone.
     7. Prints a side-by-side comparison of the instances.
     Takes about six minutes: Query Store needs whole intervals of history.
 
 .EXAMPLE
-    ./tests/Invoke-PlanSentryTests.ps1
+    ./tests/Invoke-PlanCorrectorTests.ps1
 .EXAMPLE
-    ./tests/Invoke-PlanSentryTests.ps1 -SkipDocker -SqlInstance 'sqltest01' -SqlLogin plansentry_test -SaPassword '...'
+    ./tests/Invoke-PlanCorrectorTests.ps1 -SkipDocker -SqlInstance 'sqltest01' -SqlLogin plancorrector_test -SaPassword '...'
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
@@ -25,15 +25,15 @@ param(
     # SQL Server 2019, 2022 and 2025, each as Standard and Developer (see docker/compose.yml)
     [string[]] $SqlInstance = @('localhost,14319', 'localhost,14329', 'localhost,14322', 'localhost,14332', 'localhost,14325', 'localhost,14335'),
     # A database of its own: the test drops and recreates it. Never point this at a real tool database.
-    [string]   $ToolDatabase = 'PlanSentryTestTool',
+    [string]   $ToolDatabase = 'PlanCorrectorTestTool',
     [string]   $SqlLogin = 'sa',
-    [string]   $TestDatabase = 'PlanSentryTest',
-    # Same workload, no PlanSentry, built-in automatic tuning FORCE_LAST_GOOD_PLAN on: the comparison
+    [string]   $TestDatabase = 'PlanCorrectorTest',
+    # Same workload, no PlanCorrector, built-in automatic tuning FORCE_LAST_GOOD_PLAN on: the comparison
     [string]   $AutoDatabase = 'AutoTuneTest',
-    [string]   $JobName = 'PlanSentryTest',
+    [string]   $JobName = 'PlanCorrectorTest',
     # Executions per workload phase. Built-in automatic tuning only acts on a large enough CPU gain.
     [int]      $Runs = 100,
-    [string]   $SaPassword = $(if ($env:PLANSENTRY_SA_PASSWORD) { $env:PLANSENTRY_SA_PASSWORD } else { 'PlanSentry_Test_2026!' }),
+    [string]   $SaPassword = $(if ($env:PLANCORRECTOR_SA_PASSWORD) { $env:PLANCORRECTOR_SA_PASSWORD } else { 'PlanCorrector_Test_2026!' }),
     # Give each run its own file to run several at once, for example one per version.
     [string]   $ReportPath = (Join-Path $PSScriptRoot 'last-run.csv'),
     [switch]   $SkipDocker,
@@ -69,18 +69,18 @@ function Wait-NextMinute($Server, [int] $PlusSeconds = 3) {
     Start-Sleep -Milliseconds ([int]($wait * 1000))
 }
 function Install([string] $Mode, [string[]] $Targets) {
-    & (Join-Path $root 'Install-PlanSentry.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $ToolDatabase `
+    & (Join-Path $root 'Install-PlanCorrector.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $ToolDatabase `
         -TargetDatabase $Targets -Mode $Mode -CreateToolDatabase -JobName $JobName -ScheduleMinutes 15 -Settings @{
             recent_minutes = 10; cpu_ratio = 1.5; min_saving_ms = 1000
         }
 }
 function Invoke-Check($Server) {
-    Q $Server $ToolDatabase 'EXEC plansentry.check_database @database_name = @db;' @{ db = $TestDatabase }
-    Q $Server $ToolDatabase 'SELECT TOP (1) * FROM plansentry.run ORDER BY run_id DESC;'
+    Q $Server $ToolDatabase 'EXEC plancorrector.check_database @database_name = @db;' @{ db = $TestDatabase }
+    Q $Server $ToolDatabase 'SELECT TOP (1) * FROM plancorrector.run ORDER BY run_id DESC;'
 }
-function Get-Finding($Server) { Q $Server $ToolDatabase 'SELECT TOP (1) * FROM plansentry.finding ORDER BY finding_id DESC;' }
+function Get-Finding($Server) { Q $Server $ToolDatabase 'SELECT TOP (1) * FROM plancorrector.finding ORDER BY finding_id DESC;' }
 function Set-Override($Server, [string] $Name, $Value) {
-    Q $Server $ToolDatabase 'EXEC plansentry.set_setting @name = @n, @value = @v, @database_name = @db;' @{ n = $Name; v = $Value; db = $TestDatabase }
+    Q $Server $ToolDatabase 'EXEC plancorrector.set_setting @name = @n, @value = @v, @database_name = @db;' @{ n = $Name; v = $Value; db = $TestDatabase }
 }
 function Get-ForcedPlan($Server) { @((Q $Server $TestDatabase 'SELECT plan_id FROM sys.query_store_plan WHERE is_forced_plan = 1').plan_id) }
 # Runs the workload on every instance and both databases at once, so a phase fits in one Query Store interval.
@@ -115,7 +115,7 @@ function Get-AutoState($Server) {
 try {
     if (-not $SkipDocker) {
         Step 'Starting the SQL Server containers'
-        $env:PLANSENTRY_SA_PASSWORD = $SaPassword
+        $env:PLANCORRECTOR_SA_PASSWORD = $SaPassword
         docker compose -f $compose up -d --wait
         if ($LASTEXITCODE -ne 0) { throw 'docker compose up failed.' }
     }
@@ -139,14 +139,14 @@ try {
     foreach ($s in $servers) {
         if (Get-DbaDatabase -SqlInstance $s -Database $ToolDatabase) {
             $foreign = @(Q $s $ToolDatabase "SELECT name FROM sys.objects WHERE is_ms_shipped = 0 AND parent_object_id = 0
-                AND SCHEMA_NAME(schema_id) <> N'plansentry';").name
+                AND SCHEMA_NAME(schema_id) <> N'plancorrector';").name
             if ($foreign) {
                 throw "$($s.Name): [$ToolDatabase] holds other objects ($(($foreign | Select-Object -First 5) -join ', ')). The test drops it: pass another -ToolDatabase."
             }
-            $others = @(Q $s $ToolDatabase "IF OBJECT_ID(N'plansentry.target') IS NOT NULL
-                SELECT database_name FROM plansentry.target WHERE database_name <> @db;" @{ db = $TestDatabase }).database_name
+            $others = @(Q $s $ToolDatabase "IF OBJECT_ID(N'plancorrector.target') IS NOT NULL
+                SELECT database_name FROM plancorrector.target WHERE database_name <> @db;" @{ db = $TestDatabase }).database_name
             if ($others) {
-                throw "$($s.Name): PlanSentry in [$ToolDatabase] looks after $($others -join ', '). The test drops it: pass another -ToolDatabase."
+                throw "$($s.Name): PlanCorrector in [$ToolDatabase] looks after $($others -join ', '). The test drops it: pass another -ToolDatabase."
             }
         }
         $null = Q $s msdb "IF EXISTS (SELECT 1 FROM dbo.sysjobs WHERE name = N'$JobName')
@@ -156,7 +156,7 @@ try {
         Write-Host "  $($s.Name)  OK"
     }
 
-    Step "Creating [$TestDatabase] (PlanSentry) and [$AutoDatabase] (built-in automatic tuning) with skewed data"
+    Step "Creating [$TestDatabase] (PlanCorrector) and [$AutoDatabase] (built-in automatic tuning) with skewed data"
     foreach ($s in $servers) {
         foreach ($db in $TestDatabase, $AutoDatabase, $ToolDatabase) {
             $null = Q $s master "IF DB_ID(N'$db') IS NOT NULL
@@ -187,17 +187,17 @@ try {
 
     Step "Installing into [$ToolDatabase] (twice, to prove it is safe to run again)"
     Install -Mode observe -Targets $TestDatabase, 'NoSuchDatabase'
-    foreach ($s in $servers) { $null = Q $s $ToolDatabase "EXEC plansentry.set_setting @name = 'cooldown_hours', @value = 100;" }
+    foreach ($s in $servers) { $null = Q $s $ToolDatabase "EXEC plancorrector.set_setting @name = 'cooldown_hours', @value = 100;" }
     Install -Mode observe -Targets $TestDatabase
     foreach ($s in $servers) {
-        $n = (Q $s $ToolDatabase "SELECT COUNT(*) AS n FROM sys.objects WHERE schema_id = SCHEMA_ID(N'plansentry') AND type IN ('U', 'P', 'V');").n
+        $n = (Q $s $ToolDatabase "SELECT COUNT(*) AS n FROM sys.objects WHERE schema_id = SCHEMA_ID(N'plancorrector') AND type IN ('U', 'P', 'V');").n
         Assert ($n -eq 13) $s.Name "5 tables, 7 procedures and 1 view exist (got $n)"
         $job = Get-DbaAgentJob -SqlInstance $s -Job $JobName
         Assert ($null -ne $job -and @($job.JobSchedules).Count -eq 1 -and $job.JobSchedules[0].FrequencySubDayInterval -eq 15) $s.Name 'one job with one 15-minute schedule'
-        $t = @(Q $s $ToolDatabase 'SELECT * FROM plansentry.target')
+        $t = @(Q $s $ToolDatabase 'SELECT * FROM plancorrector.target')
         Assert ($t.Count -eq 1 -and $t[0].database_name -eq $TestDatabase -and $t[0].mode -eq 'observe') $s.Name 'only the existing database is a target'
         $e = Q $s $ToolDatabase "SELECT MAX(CASE name WHEN 'cpu_ratio' THEN value END) AS ratio, MAX(CASE name WHEN 'cooldown_hours' THEN value END) AS cooldown,
-            MAX(CASE name WHEN 'min_runs' THEN value END) AS runs FROM plansentry.effective_setting"
+            MAX(CASE name WHEN 'min_runs' THEN value END) AS runs FROM plancorrector.effective_setting"
         Assert ($e.ratio -eq 1.5 -and $e.cooldown -eq 100 -and $e.runs -eq 30) $s.Name 'override, kept global value and default all resolve'
         $rejected = $false
         try { Set-Override $s 'no_such_setting' 1 } catch { $rejected = $true }
@@ -207,8 +207,8 @@ try {
     Step 'Mode off does nothing'
     Install -Mode off -Targets $TestDatabase
     foreach ($s in $servers) {
-        $null = Q $s $ToolDatabase 'EXEC plansentry.check_database @database_name = @db;' @{ db = $TestDatabase }
-        Assert ((Q $s $ToolDatabase 'SELECT COUNT(*) AS n FROM plansentry.run').n -eq 0) $s.Name 'an off target leaves no run'
+        $null = Q $s $ToolDatabase 'EXEC plancorrector.check_database @database_name = @db;' @{ db = $TestDatabase }
+        Assert ((Q $s $ToolDatabase 'SELECT COUNT(*) AS n FROM plancorrector.run').n -eq 0) $s.Name 'an off target leaves no run'
     }
     Install -Mode observe -Targets $TestDatabase
 
@@ -226,7 +226,7 @@ try {
         $run = Invoke-Check $s
         Assert ($run.outcome -eq 'ok' -and $run.regressions -eq 1) $s.Name "run is ok with one regression (got $($run.outcome), $($run.regressions) $($run.message))"
         $null = Invoke-Check $s
-        $all = @(Q $s $ToolDatabase 'SELECT * FROM plansentry.finding')
+        $all = @(Q $s $ToolDatabase 'SELECT * FROM plancorrector.finding')
         Assert ($all.Count -eq 1 -and $all[0].status -eq 'recommended') $s.Name "two checks leave one recommendation (got $($all.Count), $($all.status))"
         Assert (-not (Get-ForcedPlan $s)) $s.Name 'observe forces nothing'
         $r = $report[$s.Name]
@@ -267,10 +267,10 @@ try {
 
     Step 'Agent job runs'
     foreach ($s in $servers) {
-        $before = (Q $s $ToolDatabase 'SELECT COUNT(*) AS n FROM plansentry.run').n
+        $before = (Q $s $ToolDatabase 'SELECT COUNT(*) AS n FROM plancorrector.run').n
         $null = Start-DbaAgentJob -SqlInstance $s -Job $JobName -Wait -EnableException
         $h = Get-DbaAgentJobHistory -SqlInstance $s -Job $JobName -ExcludeJobSteps | Select-Object -First 1
-        $after = (Q $s $ToolDatabase 'SELECT COUNT(*) AS n FROM plansentry.run').n
+        $after = (Q $s $ToolDatabase 'SELECT COUNT(*) AS n FROM plancorrector.run').n
         Assert ($h.Status -eq 'Succeeded' -and $after -gt $before) $s.Name "job succeeded and checked the target (got $($h.Status))"
     }
 
@@ -311,9 +311,9 @@ try {
     }
 
     Step 'Uninstall with -UnforcePlans'
-    & (Join-Path $root 'Uninstall-PlanSentry.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $ToolDatabase -UnforcePlans -Confirm:$false
+    & (Join-Path $root 'Uninstall-PlanCorrector.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $ToolDatabase -UnforcePlans -Confirm:$false
     foreach ($s in $servers) {
-        $objects = Q $s $ToolDatabase "SELECT name FROM sys.schemas WHERE name = N'plansentry';"
+        $objects = Q $s $ToolDatabase "SELECT name FROM sys.schemas WHERE name = N'plancorrector';"
         Assert (@($objects).Count -eq 0) $s.Name 'schema and objects removed'
         $jobs = (Q $s msdb "SELECT COUNT(*) AS n FROM dbo.sysjobs WHERE name = N'$JobName'").n
         Assert ($jobs -eq 0) $s.Name 'job removed'
@@ -333,9 +333,9 @@ $report.Values | Format-Table Instance, Version, Edition,
     @{ n = 'Regressed CPU ms'; e = { $_.SlowMs } }, @{ n = 'Better CPU ms'; e = { $_.GoodMs } }, @{ n = 'Forced CPU ms'; e = { $_.ForcedMs } },
     @{ n = 't'; e = { $_.TScore } }, @{ n = 'Saving ms'; e = { $_.SavingMs } }, @{ n = 'Check CPU ms'; e = { $_.CheckCpuMs } }, Passed, Failed -AutoSize |
     Out-String -Width 200 | Write-Host
-Write-Host 'Built-in automatic tuning (FORCE_LAST_GOOD_PLAN), same workload, no PlanSentry:'
+Write-Host 'Built-in automatic tuning (FORCE_LAST_GOOD_PLAN), same workload, no PlanCorrector:'
 $report.Values | Format-Table Instance, Edition, AutoTuning,
-    @{ n = 'When PlanSentry detected'; e = { $_.AutoAtDetect } }, @{ n = 'At the end'; e = { $_.AutoAtEnd } } -AutoSize |
+    @{ n = 'When PlanCorrector detected'; e = { $_.AutoAtDetect } }, @{ n = 'At the end'; e = { $_.AutoAtEnd } } -AutoSize |
     Out-String -Width 220 | Write-Host
 $report.Values | Export-Csv -NoTypeInformation -Path $ReportPath
 

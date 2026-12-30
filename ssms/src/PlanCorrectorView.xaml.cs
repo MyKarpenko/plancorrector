@@ -8,12 +8,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace PlanSentry.Ssms
+namespace PlanCorrector.Ssms
 {
     /// <summary>The whole window. It knows nothing about SSMS: the host supplies the server and opens files.</summary>
-    public partial class PlanSentryView : UserControl
+    public partial class PlanCorrectorView : UserControl
     {
-        const string RepoUrl = "https://github.com/MyKarpenko/plansentry#install";
+        const string RepoUrl = "https://github.com/MyKarpenko/plancorrector#install";
 
         ServerSource server;
         Snapshot data;
@@ -23,7 +23,7 @@ namespace PlanSentry.Ssms
         public Func<ServerSource> SelectServer { get; set; }
         public Action<string> OpenFile { get; set; }
 
-        public PlanSentryView()
+        public PlanCorrectorView()
         {
             InitializeComponent();
             SetTheme(false);
@@ -58,13 +58,13 @@ namespace PlanSentry.Ssms
                 RefreshButton.IsEnabled = false;
                 ToolText.Text = "Loading...";
                 var source = server;
-                var loaded = await Task.Run(() => PlanSentryData.Load(source, toolDatabase));
+                var loaded = await Task.Run(() => PlanCorrectorData.Load(source, toolDatabase));
                 if (load != loads) return;
                 data = loaded;
                 ToolText.Text = "";
                 if (!loaded.Installed)
                 {
-                    ShowMessage("PlanSentry is not installed on this server",
+                    ShowMessage("PlanCorrector is not installed on this server",
                         "It finds plan regressions in Query Store and forces the better plan, on any edition. The repository has the scripts and the "
                         + "instructions. If it is installed, your login may not be able to see its tables.", true);
                     return;
@@ -130,7 +130,7 @@ namespace PlanSentry.Ssms
             var selected = (FindingGrid.SelectedItem as Finding)?.Id;
             List<Finding> rows = data.Findings.Where(f => ShowAll.IsChecked == true || (ShowForced.IsChecked == true ? f.IsForced : f.IsRecommended)).ToList();
             FindingGrid.ItemsSource = rows;
-            EmptyText.Text = rows.Count > 0 ? "" : ShowForced.IsChecked == true ? "PlanSentry has no plans forced." : "Nothing here.";
+            EmptyText.Text = rows.Count > 0 ? "" : ShowForced.IsChecked == true ? "PlanCorrector has no plans forced." : "Nothing here.";
             FindingGrid.SelectedItem = rows.FirstOrDefault(f => f.Id == selected) ?? rows.FirstOrDefault();
             if (rows.Count == 0) ShowDetail(null);
         }
@@ -153,7 +153,7 @@ namespace PlanSentry.Ssms
             try
             {
                 var source = server;
-                var points = await Task.Run(() => PlanSentryData.LoadHistory(source, f));
+                var points = await Task.Run(() => PlanCorrectorData.LoadHistory(source, f));
                 if (history == histories) Chart.Show(f, points);
             }
             catch (Exception error) { if (history == histories) Chart.Clear(error.Message); }
@@ -166,9 +166,9 @@ namespace PlanSentry.Ssms
             {
                 var plan = sender == OpenBetter ? f.BetterPlan : f.RegressedPlan;
                 var source = server;
-                var xml = await Task.Run(() => PlanSentryData.LoadPlanXml(source, f.Database, plan));
+                var xml = await Task.Run(() => PlanCorrectorData.LoadPlanXml(source, f.Database, plan));
                 if (xml == null) { DetailText.Text = $"Plan {plan} is no longer in Query Store."; return; }
-                var folder = Path.Combine(Path.GetTempPath(), "PlanSentry");
+                var folder = Path.Combine(Path.GetTempPath(), "PlanCorrector");
                 Directory.CreateDirectory(folder);
                 DeleteOldPlans(folder);
                 var file = Path.Combine(folder, $"query{f.QueryId}_plan{plan}_{DateTime.Now:HHmmssfff}.sqlplan");

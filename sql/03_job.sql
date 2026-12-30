@@ -1,5 +1,5 @@
 /*
-    PlanSentry - one SQL Agent job that checks every target.
+    PlanCorrector - one SQL Agent job that checks every target.
     SQLCMD variables: ToolDatabase, JobName, ScheduleMinutes, JobOwner (empty: the current login).
     Safe to run again: the job is updated in place, and stays disabled if it was disabled.
     SPDX-License-Identifier: MIT
@@ -9,7 +9,7 @@ GO
 SET NOCOUNT ON;
 DECLARE @tool sysname = N'$(ToolDatabase)', @job sysname = N'$(JobName)', @every int = $(ScheduleMinutes),
         @owner sysname = COALESCE(NULLIF(N'$(JobOwner)', N''), SUSER_SNAME()),
-        @command nvarchar(200) = N'EXEC plansentry.run_all;', @job_id uniqueidentifier, @schedule_id int;
+        @command nvarchar(200) = N'EXEC plancorrector.run_all;', @job_id uniqueidentifier, @schedule_id int;
 
 IF @every NOT BETWEEN 1 AND 1440 THROW 50010, N'ScheduleMinutes must be between 1 and 1440.', 1;
 
@@ -22,7 +22,7 @@ BEGIN TRANSACTION;
 IF @job_id IS NULL
 BEGIN
     EXEC dbo.sp_add_job @job_name = @job, @owner_login_name = @owner, @job_id = @job_id OUTPUT,
-         @description = N'PlanSentry: finds plan regressions in Query Store and corrects them.';
+         @description = N'PlanCorrector: finds plan regressions in Query Store and corrects them.';
     EXEC dbo.sp_add_jobstep @job_id = @job_id, @step_name = N'Check all targets', @subsystem = N'TSQL',
          @database_name = @tool, @command = @command;
     EXEC dbo.sp_add_jobserver @job_id = @job_id;

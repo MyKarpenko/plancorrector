@@ -1,22 +1,22 @@
 <#
 .SYNOPSIS
-    Installs or upgrades PlanSentry on one or more SQL Server instances, with dbatools.
+    Installs or upgrades PlanCorrector on one or more SQL Server instances, with dbatools.
 
 .DESCRIPTION
-    Creates the plansentry schema in the tool database, registers the target databases, applies setting
+    Creates the plancorrector schema in the tool database, registers the target databases, applies setting
     overrides, and creates one SQL Agent job that checks every target. Safe to run again.
 
     Values come from, in order: the parameters, the config file (-ConfigPath), the defaults.
 
 .EXAMPLE
-    ./Install-PlanSentry.ps1 -SqlInstance sql01 -TargetDatabase Sales -Mode observe
+    ./Install-PlanCorrector.ps1 -SqlInstance sql01 -TargetDatabase Sales -Mode observe
 
 .EXAMPLE
-    ./Install-PlanSentry.ps1 -SqlInstance sql01 -ToolDatabase DBA -TargetDatabase Sales, Billing -Mode enforce `
+    ./Install-PlanCorrector.ps1 -SqlInstance sql01 -ToolDatabase DBA -TargetDatabase Sales, Billing -Mode enforce `
         -Settings @{ cpu_ratio = 3; max_new_forces = 1 }
 
 .EXAMPLE
-    ./Install-PlanSentry.ps1 -ConfigPath ./plansentry.config.psd1
+    ./Install-PlanCorrector.ps1 -ConfigPath ./plancorrector.config.psd1
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -27,7 +27,7 @@ param(
     [string[]]     $TargetDatabase,
     [ValidateSet('off', 'observe', 'enforce')]
     [string]       $Mode,
-    # Overrides for every target installed by this call. Names are listed in plansentry.setting.
+    # Overrides for every target installed by this call. Names are listed in plancorrector.setting.
     [hashtable]    $Settings,
     [ValidateRange(1, 1440)]
     [int]          $ScheduleMinutes,
@@ -52,7 +52,7 @@ $create    = [bool](Resolve-Value CreateToolDatabase $false)
 $noJob     = [bool](Resolve-Value SkipJob $false)
 $jobVars   = @{
     ToolDatabase    = $tool
-    JobName         = Resolve-Value JobName 'PlanSentry'
+    JobName         = Resolve-Value JobName 'PlanCorrector'
     ScheduleMinutes = Resolve-Value ScheduleMinutes 15
     JobOwner        = Resolve-Value JobOwner ''
 }
@@ -84,8 +84,8 @@ function Invoke-Script($Server, [string] $File, [hashtable] $Variables) {
 
 foreach ($instance in $instances) {
     $server = Connect-DbaInstance -SqlInstance $instance -SqlCredential $SqlCredential
-    if (-not $PSCmdlet.ShouldProcess($server.Name, "Install PlanSentry in [$tool]")) { continue }
-    Write-Host "$($server.Name): installing PlanSentry in [$tool]"
+    if (-not $PSCmdlet.ShouldProcess($server.Name, "Install PlanCorrector in [$tool]")) { continue }
+    Write-Host "$($server.Name): installing PlanCorrector in [$tool]"
 
     if (-not (Get-DbaDatabase -SqlInstance $server -Database $tool)) {
         if (-not $create) { throw "$($server.Name) has no database [$tool]. Create it, or pass -CreateToolDatabase." }
@@ -105,11 +105,11 @@ foreach ($instance in $instances) {
         # Settings first, so that enforcing never starts with the wrong thresholds.
         foreach ($key in $target.Overrides.Keys) {
             Invoke-DbaQuery -SqlInstance $server -Database $tool -EnableException `
-                -Query 'EXEC plansentry.set_setting @name = @n, @value = @v, @database_name = @d;' `
+                -Query 'EXEC plancorrector.set_setting @name = @n, @value = @v, @database_name = @d;' `
                 -SqlParameter @{ n = $key; v = $target.Overrides[$key]; d = $target.Database }
         }
         Invoke-DbaQuery -SqlInstance $server -Database $tool -EnableException `
-            -Query 'EXEC plansentry.set_target @database_name = @d, @mode = @m;' -SqlParameter @{ d = $target.Database; m = $target.Mode }
+            -Query 'EXEC plancorrector.set_target @database_name = @d, @mode = @m;' -SqlParameter @{ d = $target.Database; m = $target.Mode }
         Write-Host "  [$($target.Database)]: $($target.Mode)$(if ($target.Overrides.Count) { ", $($target.Overrides.Count) setting override(s)" })"
     }
 

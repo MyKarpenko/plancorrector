@@ -4,14 +4,14 @@
 
 .DESCRIPTION
     Four queries regress at the same moment and keep running at different rates. The script waits for the job to notice.
-    Takes more than an hour. Drops and recreates the databases PlanSentryTiming and PlanSentryTimingTool, and the job PlanSentryTiming.
+    Takes more than an hour. Drops and recreates the databases PlanCorrectorTiming and PlanCorrectorTimingTool, and the job PlanCorrectorTiming.
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
     [string] $SqlInstance = 'localhost,14322',
     [string] $SqlLogin = 'sa',
-    [string] $SaPassword = $(if ($env:PLANSENTRY_SA_PASSWORD) { $env:PLANSENTRY_SA_PASSWORD } else { 'PlanSentry_Test_2026!' }),
+    [string] $SaPassword = $(if ($env:PLANCORRECTOR_SA_PASSWORD) { $env:PLANCORRECTOR_SA_PASSWORD } else { 'PlanCorrector_Test_2026!' }),
     [int]    $ScheduleMinutes = 15,
     [int]    $MaxMinutes = 80
 )
@@ -20,7 +20,7 @@ Import-Module dbatools
 Set-DbatoolsConfig -FullName sql.connection.trustcert -Value $true
 Set-DbatoolsConfig -FullName sql.connection.encrypt -Value $false
 $cred = [pscredential]::new($SqlLogin, (ConvertTo-SecureString $SaPassword -AsPlainText -Force))
-$db = 'PlanSentryTiming'; $tool = 'PlanSentryTimingTool'
+$db = 'PlanCorrectorTiming'; $tool = 'PlanCorrectorTimingTool'
 $queries = @(
     @{ Name = 'every_second';     Rows = 100000; Seconds = 1 }
     @{ Name = 'ten_per_second';   Rows = 5000;   Seconds = 0.1 }
@@ -29,7 +29,7 @@ $queries = @(
 )
 $s = Connect-DbaInstance -SqlInstance $SqlInstance -SqlCredential $cred
 function Q([string] $Sql, [string] $Database = $db) { Invoke-DbaQuery -SqlInstance $s -Database $Database -Query $Sql -EnableException -QueryTimeout 600 }
-Q "IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N'PlanSentryTiming') EXEC msdb.dbo.sp_delete_job @job_name = N'PlanSentryTiming';" master
+Q "IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = N'PlanCorrectorTiming') EXEC msdb.dbo.sp_delete_job @job_name = N'PlanCorrectorTiming';" master
 foreach ($d in $db, $tool) { Q "IF DB_ID(N'$d') IS NOT NULL BEGIN ALTER DATABASE [$d] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$d]; END;" master }
 Q "CREATE DATABASE [$db];" master
 Q "ALTER DATABASE [$db] SET QUERY_STORE = ON; ALTER DATABASE [$db] SET QUERY_STORE (OPERATION_MODE = READ_WRITE, INTERVAL_LENGTH_MINUTES = 60, QUERY_CAPTURE_MODE = ALL);" master
@@ -42,8 +42,8 @@ foreach ($q in $queries) {
        CREATE INDEX IX_k ON dbo.t_$($q.Name) (k);
        EXEC (N'CREATE PROCEDURE dbo.$($q.Name) @k int AS SELECT COUNT(*), MAX(pad) FROM dbo.t_$($q.Name) WHERE k = @k;');"
 }
-& (Join-Path $PSScriptRoot '../Install-PlanSentry.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $tool -TargetDatabase $db -Mode enforce `
-    -CreateToolDatabase -JobName PlanSentryTiming -ScheduleMinutes $ScheduleMinutes
+& (Join-Path $PSScriptRoot '../Install-PlanCorrector.ps1') -SqlInstance $SqlInstance -SqlCredential $cred -ToolDatabase $tool -TargetDatabase $db -Mode enforce `
+    -CreateToolDatabase -JobName PlanCorrectorTiming -ScheduleMinutes $ScheduleMinutes
 
 foreach ($q in $queries) { Q "EXEC sp_recompile N'dbo.$($q.Name)'; DECLARE @i int = 0; WHILE @i < 60 BEGIN EXEC dbo.$($q.Name) @k = 1; SET @i += 1; END;" | Out-Null }
 foreach ($q in $queries) { Q "EXEC sp_recompile N'dbo.$($q.Name)'; EXEC dbo.$($q.Name) @k = 2;" | Out-Null }
@@ -61,7 +61,7 @@ $load = $queries | ForEach-Object -ThrottleLimit 4 -AsJob -Parallel {
     }
 }
 $seen = @{}
-$sql = "SELECT f.*, OBJECT_NAME(q.object_id, DB_ID()) AS name FROM [$tool].plansentry.finding AS f JOIN sys.query_store_query AS q ON q.query_id = f.query_id;"
+$sql = "SELECT f.*, OBJECT_NAME(q.object_id, DB_ID()) AS name FROM [$tool].plancorrector.finding AS f JOIN sys.query_store_query AS q ON q.query_id = f.query_id;"
 try {
     while (((Get-Date).ToUniversalTime() - $start).TotalMinutes -lt $MaxMinutes) {
         $found = @(Q $sql)
@@ -78,6 +78,6 @@ try {
     }
 }
 finally { $load | Stop-Job; $load | Remove-Job -Force }
-Q "SELECT started_at, outcome, regressions, forced, reverted, cpu_ms FROM plansentry.run ORDER BY run_id;" $tool | Format-Table | Out-String | Write-Host
-Q "EXEC msdb.dbo.sp_delete_job @job_name = N'PlanSentryTiming';" master
+Q "SELECT started_at, outcome, regressions, forced, reverted, cpu_ms FROM plancorrector.run ORDER BY run_id;" $tool | Format-Table | Out-String | Write-Host
+Q "EXEC msdb.dbo.sp_delete_job @job_name = N'PlanCorrectorTiming';" master
 Write-Host "Not found: $(($queries.Name | Where-Object { -not $seen[$_] }) -join ', ')"

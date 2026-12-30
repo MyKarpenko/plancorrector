@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-    Removes PlanSentry's job, procedures and tables from a tool database.
+    Removes PlanCorrector's job, procedures and tables from a tool database.
 
 .DESCRIPTION
-    With -UnforcePlans, first unforces the plans PlanSentry forced and still manages. Without it they stay forced.
+    With -UnforcePlans, first unforces the plans PlanCorrector forced and still manages. Without it they stay forced.
     Plans forced by anyone else are never touched. The tool database itself is kept.
 
 .EXAMPLE
-    ./Uninstall-PlanSentry.ps1 -SqlInstance sql01 -ToolDatabase dbatools -UnforcePlans
+    ./Uninstall-PlanCorrector.ps1 -SqlInstance sql01 -ToolDatabase dbatools -UnforcePlans
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -23,15 +23,15 @@ if ([string]::IsNullOrWhiteSpace($ToolDatabase) -or $ToolDatabase -match "[\]'\r
 
 foreach ($instance in $SqlInstance) {
     $server = Connect-DbaInstance -SqlInstance $instance -SqlCredential $SqlCredential
-    if (-not $PSCmdlet.ShouldProcess($server.Name, "Remove PlanSentry from [$ToolDatabase]")) { continue }
+    if (-not $PSCmdlet.ShouldProcess($server.Name, "Remove PlanCorrector from [$ToolDatabase]")) { continue }
 
     if ($UnforcePlans) {
         # Switch every target off first, so that the job cannot force anything new meanwhile.
         $active = Invoke-DbaQuery -SqlInstance $server -Database $ToolDatabase -EnableException -Query "
-            IF OBJECT_ID(N'plansentry.finding', N'U') IS NOT NULL
+            IF OBJECT_ID(N'plancorrector.finding', N'U') IS NOT NULL
             BEGIN
-                UPDATE plansentry.target SET mode = 'off';
-                SELECT database_name, query_id, better_plan FROM plansentry.finding WHERE status IN ('verifying', 'confirmed');
+                UPDATE plancorrector.target SET mode = 'off';
+                SELECT database_name, query_id, better_plan FROM plancorrector.finding WHERE status IN ('verifying', 'confirmed');
             END;"
         foreach ($row in $active) {
             try {
