@@ -170,11 +170,26 @@ namespace PlanSentry.Ssms
                 if (xml == null) { DetailText.Text = $"Plan {plan} is no longer in Query Store."; return; }
                 var folder = Path.Combine(Path.GetTempPath(), "PlanSentry");
                 Directory.CreateDirectory(folder);
+                DeleteOldPlans(folder);
                 var file = Path.Combine(folder, $"query{f.QueryId}_plan{plan}_{DateTime.Now:HHmmssfff}.sqlplan");
                 File.WriteAllText(file, xml, System.Text.Encoding.Unicode);   // the XML declares utf-16
                 OpenFile?.Invoke(file);
             }
             catch (Exception error) { DetailText.Text = error.Message; }
+        }
+
+        /// <summary>Plan files can hold query text and parameter values, so they don't stay for more than about a day.</summary>
+        static void DeleteOldPlans(string folder)
+        {
+            try
+            {
+                foreach (var file in new DirectoryInfo(folder).GetFiles("*.sqlplan"))
+                {
+                    try { if (file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)) file.Delete(); }
+                    catch (Exception) { }   // locked: the next opened plan tries again
+                }
+            }
+            catch (Exception) { }   // cleanup must never stop a plan from opening
         }
 
         async void OnRefresh(object sender, RoutedEventArgs e) => await LoadAsync(data?.ToolDatabase);

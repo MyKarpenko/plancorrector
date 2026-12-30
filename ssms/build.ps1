@@ -24,6 +24,19 @@ function Invoke-Installer([string[]] $Arguments) {
 }
 if ($Uninstall) { Invoke-Installer '/quiet', "/uninstall:$id"; 'Uninstalled.'; return }
 
+# The version stands in three files. They must agree.
+function Get-SourceVersion([string] $File, [string] $Pattern) {
+    $found = [regex]::Matches((Get-Content (Join-Path $PSScriptRoot "src/$File") -Raw), $Pattern)
+    if ($found.Count -ne 1) { throw "Expected one version in $File, found $($found.Count)." }
+    $found[0].Groups[1].Value
+}
+$version = Get-SourceVersion 'source.extension.vsixmanifest' '<Identity\b[^>]*\bVersion="([^"]+)"'
+$assembly = Get-SourceVersion 'AssemblyInfo.cs' 'AssemblyVersion\("([^"]+)"\)'
+$product = Get-SourceVersion 'PlanSentryPackage.cs' 'InstalledProductRegistration\([^)]*"([^"]+)"\)'
+if ($assembly -ne "$version.0" -or $product -ne $version) {
+    throw "Versions differ: source.extension.vsixmanifest $version, AssemblyInfo.cs $assembly (expected $version.0), PlanSentryPackage.cs $product."
+}
+
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
 if (-not $msbuild) { throw 'MSBuild not found. Install Visual Studio 2022 or its Build Tools.' }
@@ -31,7 +44,16 @@ if (-not $msbuild) { throw 'MSBuild not found. Install Visual Studio 2022 or its
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 $vsix = Join-Path $PSScriptRoot 'src/bin/Release/PlanSentry.Ssms.vsix'
-"Built $vsix"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($vsix)
+try {
+    $reader = [IO.StreamReader]::new($zip.GetEntry('extension.vsixmanifest').Open())
+    $packed = ([xml] $reader.ReadToEnd()).PackageManifest.Metadata.Identity.Version
+    $reader.Dispose()
+}
+finally { $zip.Dispose() }
+if ($packed -ne $version) { throw "The VSIX has version $packed, the source has $version." }
+"Built $vsix, version $version"
 if ($Install) {
     # A rebuild has the same version, which the installer would refuse. SSMS then has to forget the old folder.
     try { Invoke-Installer '/quiet', "/uninstall:$id" } catch { if (Get-Process ssms -ErrorAction SilentlyContinue) { throw } }

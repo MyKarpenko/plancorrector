@@ -3,10 +3,11 @@
   <Metadata>
     <Identity Id="PlanSentry.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83" Version="0.1.0" Language="en-US" Publisher="MyKarpenko" />
     <DisplayName>PlanSentry for SSMS</DisplayName>
-    <Description xml:space="preserve">Shows the plans PlanSentry has forced, what each force did to CPU, and its recommendations and runs. Read-only.</Description>
+    <Description xml:space="preserve">SSMS window for PlanSentry, which finds query plan regressions in Query Store and forces the better plan. Requires the free PlanSentry scripts on the server (SQL Server 2017 or later). This window is read-only.</Description>
     <MoreInfo>https://github.com/MyKarpenko/plansentry</MoreInfo>
     <License>LICENSE.txt</License>
-    <Tags>SSMS;Query Store;plan forcing;performance</Tags>
+    <Icon>icon.png</Icon>
+    <Tags>SSMS;SQL Server;Query Store;plan forcing;plan regression;automatic tuning;performance</Tags>
     <Preview>true</Preview>
   </Metadata>
   <Installation>

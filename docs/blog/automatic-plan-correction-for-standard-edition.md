@@ -301,8 +301,13 @@ recommendations are lost at restart. On Standard there is no built-in option, an
 
 ## What it looks like in SSMS 22
 
-The extension is in the repository's `ssms/` folder. You build it with `./ssms/build.ps1 -Install`, which needs Visual Studio 2022 or its
-Build Tools. It adds **Tools > PlanSentry Forced Plans**. It reads the server selected in Object Explorer. These screenshots come from a separate
+To install the extension, close SSMS, download `PlanSentry.Ssms.vsix` from the
+[latest release](https://github.com/MyKarpenko/plansentry/releases/latest) or the
+[SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanSentry.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83), and double-click it.
+The [server part](https://github.com/MyKarpenko/plansentry#install) is needed too: without it, the window has nothing to show. To build the
+extension from source instead, run `./ssms/build.ps1 -Install`, which needs Visual Studio 2022 or its Build Tools.
+
+It adds **Tools > PlanSentry Forced Plans**. It reads the server selected in Object Explorer. These screenshots come from a separate
 demo on the 2022 Standard container, with the same workload and 80 runs after the force, so its numbers differ slightly from the tables.
 
 ![Forced plans in SSMS 22, with the regressed plan's CPU shown on the chart](../images/ssms-window.jpg)

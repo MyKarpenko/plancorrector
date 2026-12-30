@@ -104,12 +104,24 @@ Keep `recent_minutes` at or above both the job interval and the Query Store inte
 a chart of each query's plans over time, recommendations, runs and targets. It only reads. If the server has no PlanSentry
 installation, it links here.
 
+**The window needs the server part too**: the scripts from [Install](#install), on every server you want to look at.
+
+1. Close SSMS.
+2. Download `PlanSentry.Ssms.vsix` from the [latest release](https://github.com/MyKarpenko/plansentry/releases/latest) or the
+   [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanSentry.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83).
+3. Double-click it. It isn't code-signed.
+
+Or build it from source:
+
 ```powershell
 ./ssms/build.ps1 -Install     # needs Visual Studio 2022 or its Build Tools. Close SSMS first
 ```
 
 Then select a server in Object Explorer and choose **Tools > PlanSentry Forced Plans**. The login needs `SELECT` on the schema
 `plansentry`, and `VIEW DATABASE STATE` in the target databases for query texts and the chart.
+
+The "Open plan" buttons save the plan in `%TEMP%\PlanSentry`. Plan files can contain query text and parameter values. Files older
+than a day are deleted the next time you open a plan. You can empty the folder yourself at any time.
 
 Microsoft does not officially support third-party extensions in SSMS 22, so an SSMS update may break it.
 
