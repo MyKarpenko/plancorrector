@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
   <Metadata>
-    <Identity Id="PlanCorrector.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83" Version="0.1.0" Language="en-US" Publisher="MyKarpenko" />
+    <Identity Id="PlanCorrector.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83" Version="0.1.1" Language="en-US" Publisher="MyKarpenko" />
     <DisplayName>PlanCorrector for SSMS</DisplayName>
     <Description xml:space="preserve">SSMS window for PlanCorrector, which finds query plan regressions in Query Store and forces the better plan. Requires the free PlanCorrector scripts on the server (SQL Server 2017 or later). This window is read-only.</Description>
     <MoreInfo>https://github.com/MyKarpenko/plancorrector</MoreInfo>
