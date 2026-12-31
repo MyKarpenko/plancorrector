@@ -302,6 +302,7 @@ recommendations are lost at restart. On Standard there is no built-in option, an
 ## What it looks like in SSMS 22
 
 To install the extension, close SSMS, download `PlanCorrector.Ssms.vsix` from the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MyKarpenko.PlanCorrector), the
 [latest release](https://github.com/MyKarpenko/plancorrector/releases/latest) or the
 [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanCorrector.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83), and double-click it.
 The [server part](https://github.com/MyKarpenko/plancorrector#install) is needed too: without it, the window has nothing to show. To build the
