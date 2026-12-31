@@ -107,7 +107,8 @@ installation, it links here.
 **The window needs the server part too**: the scripts from [Install](#install), on every server you want to look at.
 
 1. Close SSMS.
-2. Download `PlanCorrector.Ssms.vsix` from the [latest release](https://github.com/MyKarpenko/plancorrector/releases/latest) or the
+2. Download `PlanCorrector.Ssms.vsix` from the [latest release](https://github.com/MyKarpenko/plancorrector/releases/latest), the
+   [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MyKarpenko.PlanCorrector) or the
    [SSMS Gallery](https://ssmsgallery.azurewebsites.net/extension/PlanCorrector.Ssms.5B0E6D52-91C4-4E0F-8C39-2F6B7A1D4E83).
 3. Double-click it. It isn't code-signed.
 
@@ -147,7 +148,7 @@ also for running it on your own test servers. Background and results: [the artic
 
 ## Support
 
-PlanCorrector is free and open source. If you enjoy using it, please give it a ★ on [GitHub](https://github.com/MyKarpenko/plancorrector). It helps other DBAs find it. If it saves you some CPU, you can also [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
+PlanCorrector is free and open source. If you enjoy using it, please give it a ★ on [GitHub](https://github.com/MyKarpenko/plancorrector) and a ★★★★★ rating on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MyKarpenko.PlanCorrector). It helps other DBAs find it. If it saves you some CPU, you can also [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
 
 Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. See [karpenkodba.com](https://karpenkodba.com) or [message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
 
