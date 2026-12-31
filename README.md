@@ -147,7 +147,7 @@ also for running it on your own test servers. Background and results: [the artic
 
 ## Support
 
-If PlanCorrector saves you some CPU, you can [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
+PlanCorrector is free and open source. If you enjoy using it, please give it a ★ on [GitHub](https://github.com/MyKarpenko/plancorrector). It helps other DBAs find it. If it saves you some CPU, you can also [buy me a coffee](https://buymeacoffee.com/michael.karpenko).
 
 Need help with SQL Server or PostgreSQL? I'm Michael Karpenko, your on-demand DBA friend. See [karpenkodba.com](https://karpenkodba.com) or [message me on LinkedIn](https://www.linkedin.com/in/mykhailokarpenko/).
 
