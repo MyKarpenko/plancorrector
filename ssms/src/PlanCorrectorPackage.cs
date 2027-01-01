@@ -12,7 +12,7 @@ using Task = System.Threading.Tasks.Task;
 namespace PlanCorrector.Ssms
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [InstalledProductRegistration("PlanCorrector for SSMS", "Forced plans and their effect, from Query Store.", "0.1.2")]
+    [InstalledProductRegistration("PlanCorrector for SSMS", "Forced plans and their effect, from Query Store.", "0.1.3")]
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [ProvideToolWindow(typeof(PlanCorrectorWindow), Style = VsDockStyle.MDI)]
     [Guid("c1f7a9e4-3d58-4b26-9e71-6a0d8b52f3c7")]
